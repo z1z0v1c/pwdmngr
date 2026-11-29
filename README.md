@@ -59,6 +59,14 @@ Additional files:
 
    This supports Fedora, Debian/Ubuntu, Arch Linux, and openSUSE/SLES.
 
+   To also install Valgrind:
+
+   ```bash
+   make setup-deps INSTALL_VALGRIND=1
+   ```
+
+   The optional flag also accepts `true` or `yes`.
+
 2. Initialize the database:
 
    ```bash
