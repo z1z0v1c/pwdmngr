@@ -54,7 +54,7 @@ Additional files:
 1. Install the development dependencies automatically:
 
    ```bash
-   make setup-deps
+   make install
    ```
 
    This supports Fedora, Debian/Ubuntu, Arch Linux, and openSUSE/SLES.
@@ -62,32 +62,21 @@ Additional files:
    To also install Valgrind:
 
    ```bash
-   make setup-deps INSTALL_VALGRIND=1
+   make install INCLUDE_VALGRIND=1
    ```
 
    The optional flag also accepts `true` or `yes`.
 
-2. Initialize the database:
+   Setup initializes `pwdmngr.db` from `database.sql` when the database does not already exist.
 
-   ```bash
-   sqlite3 pwdmngr.db < database.sql
-   ```
-   
-   Alternatively:
-   ```bash
-   sqlite3 pwdmngr.db
-   .read database.sql
-   .exit
-   ```
-
-3. Build and run the application:
+2. Build and run the application:
 
    ```bash
    make
    ./main
    ```
 
-4. (Optional) Run with Valgrind for memory leak detection:
+3. (Optional) Run with Valgrind for memory leak detection:
    ```bash
    valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes --verbose --log-file=valgrind.txt ./main -lsqlite3
    ```
