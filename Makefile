@@ -10,7 +10,7 @@ INCLUDE_VALGRIND ?= 0
 
 .PHONY: all install clean
 
-all: main
+all: pwdmngr
 
 install:
 	@set -e; \
@@ -24,11 +24,11 @@ install:
 	esac; \
 	if [ ! -f pwdmngr.db ]; then sqlite3 pwdmngr.db < database.sql; fi
 
-main: main.o database.o helper.o application.o account.o user.o
+pwdmngr: main.o database.o helper.o application.o account.o user.o
 	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 clean:
-	rm -f *.o main
+	rm -f *.o main pwdmngr

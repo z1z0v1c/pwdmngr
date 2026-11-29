@@ -73,12 +73,12 @@ Additional files:
 
    ```bash
    make
-   ./main
+   ./pwdmngr
    ```
 
 3. (Optional) Run with Valgrind for memory leak detection:
    ```bash
-   valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes --verbose --log-file=valgrind.txt ./main -lsqlite3
+   valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes --verbose --log-file=valgrind.txt ./pwdmngr -lsqlite3
    ```
    
    Results will be available in `valgrind.txt` after exiting the application.
