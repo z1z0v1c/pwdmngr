@@ -1,4 +1,5 @@
 #include <openssl/evp.h>
+#include <openssl/rand.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sqlite3.h>
@@ -14,6 +15,17 @@
 
 int is_password_generated = 0;
 char *generated_password = NULL;
+
+static int secure_random_byte(unsigned char *byte)
+{
+    if (RAND_priv_bytes(byte, 1) == 1)
+        return 0;
+
+    if (RAND_bytes(byte, 1) == 1)
+        return 0;
+
+    return -1;
+}
 
 void free_password(void)
 {
@@ -50,7 +62,21 @@ int generate_password(void)
     // Generate random characters for the password
     for (int i = 0; i < *length; i++)
     {
-        char character = (char)(rand() % (HIGHEST - LOWEST + 1) + LOWEST);
+        unsigned char random_byte;
+
+        do
+        {
+            if (secure_random_byte(&random_byte) != 0)
+            {
+                fprintf(stderr, "Secure random number generation failed\n");
+                free_all(5, length, include_uppercase, include_lowercase, numbers, special_chars);
+                free(generated_password);
+                generated_password = NULL;
+                return 1;
+            }
+        } while (random_byte >= 188);
+
+        char character = (char)(random_byte % (HIGHEST - LOWEST + 1) + LOWEST);
 
         // Escape uppercase letters
         if (strcmp(include_uppercase, "n") == 0 && (character >= 'A' && character <= 'Z'))
