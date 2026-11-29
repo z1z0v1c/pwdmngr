@@ -78,7 +78,7 @@ Additional files:
 
 3. (Optional) Run with Valgrind for memory leak detection:
    ```bash
-   valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes --verbose --log-file=valgrind.txt ./pwdmngr -lsqlite3
+   make valgrind
    ```
    
-   Results will be available in `valgrind.txt` after exiting the application.
+   Results will be available in `valgrind.log` after exiting the application.

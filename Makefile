@@ -10,7 +10,7 @@ INCLUDE_VALGRIND ?= 0
 
 SOURCES = main.c database.c helper.c application.c account.c user.c
 
-.PHONY: all install clean
+.PHONY: all install clean valgrind
 
 all: pwdmngr
 
@@ -29,5 +29,8 @@ install:
 pwdmngr: $(SOURCES) database.h application.h helper.h account.h user.h
 	$(CC) $(CFLAGS) $(SOURCES) -o $@ $(LDFLAGS) $(LDLIBS)
 
+valgrind: pwdmngr
+	valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes --verbose --log-file=valgrind.log ./pwdmngr
+
 clean:
-	rm -f pwdmngr
+	rm -f pwdmngr valgrind.log
