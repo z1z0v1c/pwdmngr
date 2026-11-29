@@ -8,6 +8,8 @@ endif
 
 INCLUDE_VALGRIND ?= 0
 
+SOURCES = main.c database.c helper.c application.c account.c user.c
+
 .PHONY: all install clean
 
 all: pwdmngr
@@ -24,11 +26,8 @@ install:
 	esac; \
 	if [ ! -f pwdmngr.db ]; then sqlite3 pwdmngr.db < database.sql; fi
 
-pwdmngr: main.o database.o helper.o application.o account.o user.o
-	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
-
-%.o: %.c
-	$(CC) $(CFLAGS) -c -o $@ $<
+pwdmngr: $(SOURCES) database.h application.h helper.h account.h user.h
+	$(CC) $(CFLAGS) $(SOURCES) -o $@ $(LDFLAGS) $(LDLIBS)
 
 clean:
-	rm -f *.o main pwdmngr
+	rm -f pwdmngr
