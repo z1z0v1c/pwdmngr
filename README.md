@@ -51,10 +51,13 @@ Additional files:
 
 ## Requirements & Installation
 
-1. Install required dependencies:
-   - `gcc`, `make`
-   - `openssl` (check for `openssl/evp.h`)
-   - `sqlite3`, `libsqlite3-dev`
+1. Install the development dependencies automatically:
+
+   ```bash
+   make setup-deps
+   ```
+
+   This supports Fedora, Debian/Ubuntu, Arch Linux, and openSUSE/SLES.
 
 2. Initialize the database:
 
