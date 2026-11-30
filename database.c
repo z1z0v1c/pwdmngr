@@ -61,25 +61,47 @@ int delete_account_by_id(sqlite3 *db, int64_t id, const VaultSession *session)
 {
     sqlite3_stmt *stmt = NULL;
 
-    if (session == NULL || !session->unlocked ||
-        sqlite3_prepare_v2(db, "DELETE FROM accounts WHERE user_id = ? AND id = ?", -1, &stmt, NULL) != SQLITE_OK)
+    if (db == NULL || session == NULL || !session->unlocked)
     {
-        fprintf(stderr, "Failed to prepare account deletion: %s\n", sqlite3_errmsg(db));
-        sqlite3_finalize(stmt);
+        fprintf(stderr, "Cannot delete account: database unavailable or vault locked.\n");
         return -1;
     }
 
-    if (sqlite3_bind_int64(stmt, 1, session->user_id) != SQLITE_OK ||
-        sqlite3_bind_int64(stmt, 2, id) != SQLITE_OK ||
-        sqlite3_step(stmt) != SQLITE_DONE)
+    int rc = sqlite3_prepare_v2(db,
+        "DELETE FROM accounts WHERE user_id = ? AND id = ?", -1, &stmt, NULL);
+    if (rc != SQLITE_OK)
+    {
+        fprintf(stderr, "Failed to prepare account deletion: %s\n", sqlite3_errmsg(db));
+        goto cleanup;
+    }
+
+    rc = sqlite3_bind_int64(stmt, 1, session->user_id);
+    if (rc != SQLITE_OK)
+    {
+        fprintf(stderr, "Failed to bind account owner: %s\n", sqlite3_errmsg(db));
+        goto cleanup;
+    }
+
+    rc = sqlite3_bind_int64(stmt, 2, id);
+    if (rc != SQLITE_OK)
+    {
+        fprintf(stderr, "Failed to bind account id: %s\n", sqlite3_errmsg(db));
+        goto cleanup;
+    }
+
+    rc = sqlite3_step(stmt);
+    if (rc != SQLITE_DONE)
     {
         fprintf(stderr, "Failed to delete account: %s\n", sqlite3_errmsg(db));
-        sqlite3_finalize(stmt);
-        return -1;
+        goto cleanup;
     }
 
     sqlite3_finalize(stmt);
     return 0;
+
+cleanup:
+    sqlite3_finalize(stmt);
+    return -1;
 }
 
 static int read_encrypted_account(sqlite3_stmt *stmt, const VaultSession *session, Account *account)
