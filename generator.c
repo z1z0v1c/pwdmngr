@@ -37,6 +37,12 @@ int generate_password(void)
     char *use_num = get_string("\tInclude numbers? (y/n): ", 3);
     char *use_spec = get_string("\tInclude special characters? (y/n): ", 3);
 
+    if (use_upcase == NULL || use_lwcase == NULL || use_num == NULL || use_spec == NULL)
+    {
+        free_all(4, use_upcase, use_lwcase, use_num, use_spec);
+        return 1;
+    }
+
     if (strcmp(use_upcase, "n") == 0 &&
         strcmp(use_lwcase, "n") == 0 &&
         strcmp(use_num, "n") == 0 &&
@@ -49,12 +55,28 @@ int generate_password(void)
         return 1;
     }
 
-    int *length = get_int("\tSpecify length: ");
+    int length;
+    if (get_int("\tSpecify length: ", &length) != 0)
+    {
+        free_all(4, use_upcase, use_lwcase, use_num, use_spec);
+        return 1;
+    }
+    if (length <= 0)
+    {
+        fprintf(stderr, "\tError: Password length must be positive.\n");
+        free_all(4, use_upcase, use_lwcase, use_num, use_spec);
+        return 1;
+    }
 
-    generated_password = malloc(sizeof(char) * *length + 1);
-    memset(generated_password, 0, *length + 1);
+    generated_password = malloc((size_t)length + 1);
+    if (generated_password == NULL)
+    {
+        perror("Could not allocate generated password");
+        free_all(4, use_upcase, use_lwcase, use_num, use_spec);
+        return 1;
+    }
 
-    for (int i = 0; i < *length; i++)
+    for (int i = 0; i < length; i++)
     {
         unsigned char random_byte;
 
@@ -63,7 +85,7 @@ int generate_password(void)
             if (secure_random_byte(&random_byte) != 0)
             {
                 fprintf(stderr, "Secure random number generation failed\n");
-                free_all(5, length, use_upcase, use_lwcase, use_num, use_spec);
+                free_all(4, use_upcase, use_lwcase, use_num, use_spec);
                 free(generated_password);
                 generated_password = NULL;
                 return 1;
@@ -102,18 +124,24 @@ int generate_password(void)
         generated_password[i] = character;
     }
 
-    generated_password[*length] = '\0';
+    generated_password[length] = '\0';
 
     is_password_generated = 1;
 
     char *reveal = get_string(
         "\n\tReveal generated password? WARNING: it will be visible in terminal output (y/n): ", 3);
+    if (reveal == NULL)
+    {
+        free_all(4, use_upcase, use_lwcase, use_num, use_spec);
+        return 1;
+    }
+
     if (strcmp(reveal, "y") == 0)
     {
         printf("\t%s\n", generated_password);
     }
 
-    free_all(6, length, use_upcase, use_lwcase, use_num, use_spec, reveal);
+    free_all(5, use_upcase, use_lwcase, use_num, use_spec, reveal);
 
     return 0;
 }

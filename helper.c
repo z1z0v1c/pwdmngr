@@ -1,4 +1,7 @@
 #include <openssl/crypto.h>
+#include <ctype.h>
+#include <errno.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,46 +11,46 @@
 #include "application.h"
 #include "helper.h"
 
-static char get_char()
+static int get_char(void)
 {
-    char character = 0;
+    int character;
     struct termios old_attributes = {0};
 
-    // Get the current terminal I/O attributes
-    if (tcgetattr(0, &old_attributes) < 0)
+    if (!isatty(STDIN_FILENO))
+    {
+        character = getchar();
+        if (character == EOF && ferror(stdin))
+            perror("Can't read a character.");
+        return character;
+    }
+
+    if (tcgetattr(STDIN_FILENO, &old_attributes) < 0)
     {
         perror("Can't get terminal I/O attributes.");
+        return EOF;
     }
 
-    // Disable canonical input mode (line by line).
-    old_attributes.c_lflag &= ~ICANON;
+    struct termios password_attributes = old_attributes;
+    password_attributes.c_lflag &= ~(ICANON | ECHO);
+    password_attributes.c_cc[VMIN] = 1;
+    password_attributes.c_cc[VTIME] = 0;
 
-    // Disable the display of entered characters
-    old_attributes.c_lflag &= ~ECHO;
-
-    // Read only one character at the time
-    old_attributes.c_cc[VMIN] = 1;
-
-    // No timeout
-    old_attributes.c_cc[VTIME] = 0;
-
-    // Replace the terminal I/O attributes
-    if (tcsetattr(0, TCSANOW, &old_attributes) < 0)
+    if (tcsetattr(STDIN_FILENO, TCSANOW, &password_attributes) < 0)
     {
         perror("Can't set terminal I/O attributes.");
+        return EOF;
     }
 
-    // Read a single character
-    if (read(0, &character, 1) < 0)
+    character = getchar();
+
+    if (tcsetattr(STDIN_FILENO, TCSADRAIN, &old_attributes) < 0)
+    {
+        perror("Can't restore terminal I/O attributes.");
+        return EOF;
+    }
+
+    if (character == EOF && ferror(stdin))
         perror("Can't read a character.");
-
-    // Restore the old attributes
-    old_attributes.c_lflag |= ICANON;
-    old_attributes.c_lflag |= ECHO;
-    if (tcsetattr(0, TCSADRAIN, &old_attributes) < 0)
-    {
-        perror("Can't set terminal I/O attributes.");
-    }
 
     return character;
 }
@@ -73,31 +76,64 @@ void free_all(int count, ...)
     va_end(args);
 }
 
-int *get_int(char *message)
+int get_int(const char *message, int *result)
 {
-    int *num;
+    if (message == NULL || result == NULL)
+        return -1;
 
-    // Loop until number is entered
     while (1)
     {
-        num = (int *)malloc(sizeof(int));
+        char input[128];
 
         printf("%s", message);
+        fflush(stdout);
 
-        // Scan the input and exit if a number is entered
-        if (scanf("%d", num) == 1)
+        if (fgets(input, sizeof(input), stdin) == NULL)
         {
-            break;
+            if (ferror(stdin))
+                perror("Could not read integer input");
+            else
+                fprintf(stderr, "End of input while reading integer.\n");
+            return -1;
         }
 
-        free(num);
+        if (ferror(stdin))
+        {
+            perror("Could not read integer input");
+            return -1;
+        }
 
-        int c;
-        while ((c = getchar()) != '\n' && c != EOF)
-            ;
+        if (strchr(input, '\n') == NULL && !feof(stdin))
+        {
+            int c;
+            while ((c = getchar()) != '\n' && c != EOF)
+                ;
+            if (ferror(stdin))
+            {
+                perror("Could not discard excess integer input");
+                return -1;
+            }
+            fprintf(stderr, "Invalid integer. Please try again.\n");
+            continue;
+        }
+
+        errno = 0;
+        char *end = NULL;
+        long value = strtol(input, &end, 10);
+        int no_digits = end == input;
+        while (end != NULL && isspace((unsigned char)*end))
+            end++;
+
+        if (no_digits || errno == ERANGE || value < INT_MIN || value > INT_MAX ||
+            end == NULL || *end != '\0')
+        {
+            fprintf(stderr, "Invalid integer. Please try again.\n");
+            continue;
+        }
+
+        *result = (int)value;
+        return 0;
     }
-
-    return num;
 }
 
 char *get_password(char *message, int len)
@@ -118,9 +154,9 @@ char *get_password(char *message, int len)
     while (1)
     {
         // Get single character
-        char c = get_char();
+        int c = get_char();
 
-        if (c == '\0')
+        if (c == EOF)
         {
             OPENSSL_cleanse(password, (size_t)len + 1);
             free(password);
@@ -145,7 +181,7 @@ char *get_password(char *message, int len)
         }
         else if (i < (size_t)len)
         {
-            password[i] = c;
+            password[i] = (char)c;
             i++;
             printf("*");
             fflush(stdout);
@@ -170,13 +206,60 @@ char *get_password(char *message, int len)
     return password;
 }
 
-char *get_string(char *message, int len)
+char *get_string(const char *message, int len)
 {
-    char *str = malloc(len + 1);
+    if (message == NULL || len <= 0 || len > INT_MAX - 2)
+    {
+        fprintf(stderr, "Invalid maximum string length.\n");
+        return NULL;
+    }
+
+    char *str = malloc((size_t)len + 2);
+    if (str == NULL)
+    {
+        perror("Could not allocate input buffer");
+        return NULL;
+    }
 
     printf("%s", message);
+    fflush(stdout);
 
-    scanf("%s", str);
+    if (fgets(str, len + 2, stdin) == NULL)
+    {
+        if (ferror(stdin))
+            perror("Could not read input");
+        else
+            fprintf(stderr, "End of input while reading string.\n");
+        free(str);
+        return NULL;
+    }
+    if (ferror(stdin))
+    {
+        perror("Could not read input");
+        free(str);
+        return NULL;
+    }
+
+    char *newline = strchr(str, '\n');
+    size_t input_length = newline == NULL ? strlen(str) : (size_t)(newline - str);
+    if (newline != NULL)
+        *newline = '\0';
+
+    if (input_length > (size_t)len)
+    {
+        if (newline == NULL)
+        {
+            int c;
+            while ((c = getchar()) != '\n' && c != EOF)
+                ;
+            if (ferror(stdin))
+                perror("Could not discard excess input");
+        }
+
+        fprintf(stderr, "Input exceeds the maximum length of %d characters.\n", len);
+        free(str);
+        return NULL;
+    }
 
     return str;
 }

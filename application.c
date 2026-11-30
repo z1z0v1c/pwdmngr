@@ -26,6 +26,9 @@ int login(sqlite3 *db, VaultSession *session)
     char *master_password;
     VaultRecord record = {0};
     int64_t user_id = 0;
+    if (username == NULL)
+        return 1;
+
     vault_lock(session);
     int fetch_status = get_user_vault(db, username, &user_id, &record);
 
@@ -82,8 +85,26 @@ int register_user(sqlite3 *db)
     if (user == NULL)
         return 1;
     user->first_name = get_string("\tFirst name: ", MAX_LENGTH);
+    if (user->first_name == NULL)
+    {
+        free_user(user);
+        return 1;
+    }
+
     user->last_name = get_string("\tLast name: ", MAX_LENGTH);
+    if (user->last_name == NULL)
+    {
+        free_user(user);
+        return 1;
+    }
+
     user->username = get_string("\tUsername: ", MAX_LENGTH);
+    if (user->username == NULL)
+    {
+        free_user(user);
+        return 1;
+    }
+
     master_password = get_password("\tMaster password: ", MAX_LENGTH);
     if (master_password == NULL)
     {
@@ -124,9 +145,25 @@ int add_account_data(sqlite3 *db, const VaultSession *session)
         return 1;
     }
     account->site = get_string("\tSite: ", MAX_LENGTH);
+    if (account->site == NULL)
+    {
+        free_account(account);
+        return 1;
+    }
+
     account->username = get_string("\tUsername: ", MAX_LENGTH);
+    if (account->username == NULL)
+    {
+        free_account(account);
+        return 1;
+    }
 
     char *entered_password = get_string("\tPassword (enter * to use generated one): ", MAX_LENGTH);
+    if (entered_password == NULL)
+    {
+        free_account(account);
+        return 1;
+    }
 
     if (strcmp(entered_password, "*") == 0)
     {
@@ -168,26 +205,23 @@ int add_account_data(sqlite3 *db, const VaultSession *session)
 
 int delete_account(sqlite3 *db, const VaultSession *session)
 {
-    int *id = get_int("Account id: ");
+    int id;
+    if (get_int("Account id: ", &id) != 0)
+        return 1;
 
-    int result = delete_account_by_id(db, *id, session);
-
-    free(id);
-
-    return result;
+    return delete_account_by_id(db, id, session);
 }
 
 int edit_account(sqlite3 *db, const VaultSession *session)
 {
-    int *id = get_int("Account id: ");
+    int id;
+    if (get_int("Account id: ", &id) != 0)
+        return 1;
 
-    Account *account = get_account_by_id(db, *id, session);
+    Account *account = get_account_by_id(db, id, session);
 
     if (account == NULL)
-    {
-        free(id);
         return 1;
-    }
 
     // Free for the new data
     clear_string(account->username);
@@ -196,13 +230,30 @@ int edit_account(sqlite3 *db, const VaultSession *session)
     account->password = NULL;
 
     account->username = get_string("\tUsername: ", MAX_LENGTH);
+    if (account->username == NULL)
+    {
+        free_account(account);
+        return 1;
+    }
+
     char *entered_password = get_string("\tPassword (enter * to use generated): ", MAX_LENGTH);
+    if (entered_password == NULL)
+    {
+        free_account(account);
+        return 1;
+    }
 
     if (strcmp(entered_password, "*") == 0)
     {
         if (is_password_generated == 0)
         {
             account->password = get_string("Password not generated! Enter another one: ", MAX_LENGTH);
+            if (account->password == NULL)
+            {
+                free(entered_password);
+                free_account(account);
+                return 1;
+            }
         }
         else
         {
@@ -223,7 +274,6 @@ int edit_account(sqlite3 *db, const VaultSession *session)
     int result = update_account(db, account, session);
 
     free_account(account);
-    free(id);
 
     return result;
 }
@@ -241,6 +291,12 @@ int list_all_accounts(sqlite3 *db, const VaultSession *session)
 
     char *reveal = get_string(
         "\tReveal stored passwords? WARNING: they will be visible in terminal output (y/n): ", 3);
+    if (reveal == NULL)
+    {
+        free(user_accounts);
+        return 1;
+    }
+
     int reveal_passwords = strcmp(reveal, "y") == 0;
     free(reveal);
     print_accounts(user_accounts, size, reveal_passwords);

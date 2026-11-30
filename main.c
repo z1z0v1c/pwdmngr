@@ -28,19 +28,20 @@ int main(void)
     printf("1) register\n2) login\n3) quit\n");
 
     int running = 1;
-    int *option = NULL;
+    int option;
 
     // Login loop
     while (running)
     {
-        if (option != NULL)
+        if (get_int(":", &option) != 0)
         {
-            free(option);
+            vault_lock(&session);
+            sqlite3_close(db);
+            free_password();
+            return 1;
         }
 
-        option = get_int(":"); 
-
-        switch (*option)
+        switch (option)
         {
         case 1:
             register_user(db);
@@ -51,7 +52,6 @@ int main(void)
         case 3:
             vault_lock(&session);
             sqlite3_close(db);
-            free(option);
             return 0;
         default:
             break;
@@ -63,16 +63,16 @@ int main(void)
 
     // Main loop
     running = 1;
+    int input_error = 0;
     while (running)
     {
-        if (option != NULL)
+        if (get_int(":", &option) != 0)
         {
-            free(option);
+            input_error = 1;
+            break;
         }
 
-        option = get_int(":"); 
-
-        switch (*option)
+        switch (option)
         {
         case 1:
             free_password();
@@ -101,7 +101,6 @@ int main(void)
     sqlite3_close(db);
     vault_lock(&session);
     free_password();
-    free(option);
 
-    return 0;
+    return input_error;
 }
