@@ -1,3 +1,5 @@
+PRAGMA foreign_keys = ON;
+
 CREATE TABLE IF NOT EXISTS users(
 	user_id INTEGER PRIMARY KEY AUTOINCREMENT,
 	first_name TEXT NOT NULL,
@@ -16,5 +18,7 @@ CREATE TABLE IF NOT EXISTS accounts(
 	ciphertext BLOB NOT NULL,
 	nonce BLOB NOT NULL CHECK(length(nonce) = 12),
 	auth_tag BLOB NOT NULL CHECK(length(auth_tag) = 16),
-	FOREIGN KEY(user_id) REFERENCES users(user_id)
+	FOREIGN KEY(user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
+
+CREATE INDEX IF NOT EXISTS idx_accounts_user_id ON accounts(user_id);

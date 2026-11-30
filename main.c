@@ -7,6 +7,17 @@
 #include "helper.h"
 #include "password.h"
 
+static int close_database(sqlite3 *db)
+{
+    if (db == NULL)
+        return SQLITE_OK;
+
+    int rc = sqlite3_close(db);
+    if (rc != SQLITE_OK)
+        fprintf(stderr, "Error closing database: %s\n", sqlite3_errmsg(db));
+    return rc;
+}
+
 int main(void)
 {
     sqlite3 *db = NULL;
@@ -15,13 +26,15 @@ int main(void)
 
     if (rc)
     {
-        fprintf(stderr, "Error opening database: %s\n", sqlite3_errmsg(db));
+        fprintf(stderr, "Error opening database: %s\n",
+                db != NULL ? sqlite3_errmsg(db) : sqlite3_errstr(rc));
+        close_database(db);
         return 1;
     }
 
     if (initialize_database(db) != 0)
     {
-        sqlite3_close(db);
+        close_database(db);
         return 1;
     }
 
@@ -36,7 +49,7 @@ int main(void)
         if (get_int(":", &option) != 0)
         {
             vault_lock(&session);
-            sqlite3_close(db);
+            close_database(db);
             free_password();
             return 1;
         }
@@ -51,8 +64,7 @@ int main(void)
             break;
         case 3:
             vault_lock(&session);
-            sqlite3_close(db);
-            return 0;
+            return close_database(db) == SQLITE_OK ? 0 : 1;
         default:
             break;
         }
@@ -98,9 +110,9 @@ int main(void)
         }
     }
 
-    sqlite3_close(db);
+    int close_status = close_database(db);
     vault_lock(&session);
     free_password();
 
-    return input_error;
+    return input_error || close_status != SQLITE_OK;
 }
