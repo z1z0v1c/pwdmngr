@@ -9,12 +9,19 @@
 
 int main(void)
 {
-    sqlite3 *db;
+    sqlite3 *db = NULL;
+    VaultSession session = {0};
     int rc = sqlite3_open("pwdmngr.db", &db);
 
     if (rc)
     {
         fprintf(stderr, "Error opening database: %s\n", sqlite3_errmsg(db));
+        return 1;
+    }
+
+    if (initialize_database(db) != 0)
+    {
+        sqlite3_close(db);
         return 1;
     }
 
@@ -39,9 +46,10 @@ int main(void)
             register_user(db);
             break;
         case 2:
-            running = login(db);
+            running = login(db, &session);
             break;
         case 3:
+            vault_lock(&session);
             sqlite3_close(db);
             free(option);
             return 0;
@@ -71,16 +79,16 @@ int main(void)
             generate_password();
             break;
         case 2:
-            add_account_data(db);
+            add_account_data(db, &session);
             break;
         case 3:
-            edit_account(db);
+            edit_account(db, &session);
             break;
         case 4:
-            delete_account(db);
+            delete_account(db, &session);
             break;
         case 5:
-            list_all_accounts(db);
+            list_all_accounts(db, &session);
             break;
         case 6:
             running = 0;
@@ -91,6 +99,7 @@ int main(void)
     }
 
     sqlite3_close(db);
+    vault_lock(&session);
     free_password();
     free(option);
 

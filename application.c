@@ -1,3 +1,4 @@
+#include <openssl/crypto.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sqlite3.h>
@@ -10,111 +11,102 @@
 
 #define MAX_LENGTH 30
 
-int login(sqlite3 *db)
+static void clear_string(char *value)
+{
+    if (value != NULL)
+    {
+        OPENSSL_cleanse(value, strlen(value));
+        free(value);
+    }
+}
+
+int login(sqlite3 *db, VaultSession *session)
 {
     char *username = get_string("\tUsername: ", MAX_LENGTH);
-    unsigned char *password_from_db = NULL;
-    size_t password_length = 0;
-    int fetch_status = get_users_password(db, username, &password_from_db, &password_length);
+    char *master_password;
+    VaultRecord record = {0};
+    int64_t user_id = 0;
+    vault_lock(session);
+    int fetch_status = get_user_vault(db, username, &user_id, &record);
 
     if (fetch_status != 0)
     {
         if (fetch_status == 1)
             printf("\tError: Invalid username. Authentication failed.\n");
         else
-            fprintf(stderr, "\tError: Could not retrieve stored password.\n");
+            fprintf(stderr, "\tError: Could not retrieve vault credentials.\n");
+        free(username);
+        OPENSSL_cleanse(&record, sizeof(record));
+        return 1;
+    }
+
+    master_password = get_password("\tMaster password: ", MAX_LENGTH);
+    int unlock_status = vault_unlock(master_password, username, &record, session);
+    clear_string(master_password);
+    OPENSSL_cleanse(&record, sizeof(record));
+
+    if (unlock_status < 0)
+    {
+        fprintf(stderr, "\tError: Could not unlock the encrypted vault.\n");
+        free(username);
+        vault_lock(session);
+        return 1;
+    }
+    if (unlock_status == 0)
+    {
+        printf("\tError: Invalid password. Authentication failed.\n");
         free(username);
         return 1;
     }
 
-    char *master_password = get_password("\tMaster password: ", MAX_LENGTH);
-    int needs_rehash = 0;
-    int password_matches = verify_password(master_password, password_from_db, password_length, &needs_rehash);
-
-    if (password_matches < 0)
-    {
-        fprintf(stderr, "\tError: Password verification failed.\n");
-        free_all(3, username, master_password, password_from_db);
-        return 1;
-    }
-    if (password_matches == 0)
-    {
-        printf("\tError: Invalid password. Authentication failed.\n");
-        free_all(3, username, master_password, password_from_db);
-        return 1;
-    }
-
-    if (needs_rehash)
-    {
-        unsigned char *upgraded_hash = NULL;
-        size_t upgraded_hash_length = 0;
-
-        if (hash_password(master_password, &upgraded_hash, &upgraded_hash_length) != 0)
-        {
-            fprintf(stderr, "\tError: Could not upgrade the stored password hash.\n");
-            free_all(3, username, master_password, password_from_db);
-            return 1;
-        }
-
-        if (update_user_password(db, username, upgraded_hash, upgraded_hash_length) != 0)
-        {
-            fprintf(stderr, "\tError: Could not save the upgraded password hash.\n");
-            free_all(4, username, master_password, password_from_db, upgraded_hash);
-            return 1;
-        }
-
-        free(upgraded_hash);
-    }
-
-    const int user_id = get_users_id(db, username);
-
-    // Convert user_id to a string
-    char user[3];
-    sprintf(user, "%d", user_id);
-
-    // Track session
-    setenv("SESSION_ID", user, 1);
-
-    free_all(3, username, master_password, password_from_db);
-
+    session->user_id = user_id;
+    free(username);
     return 0;
 }
 
 int register_user(sqlite3 *db)
 {
-    User *user = (User *)malloc(sizeof(User));
-    user->password = NULL;
+    User *user = calloc(1, sizeof(User));
+    VaultRecord record = {0};
+    VaultSession session = {0};
+    char *master_password;
 
+    if (user == NULL)
+        return 1;
     user->first_name = get_string("\tFirst name: ", MAX_LENGTH);
     user->last_name = get_string("\tLast name: ", MAX_LENGTH);
     user->username = get_string("\tUsername: ", MAX_LENGTH);
-    char *master_password = get_password("\tMaster password: ", MAX_LENGTH);
+    master_password = get_password("\tMaster password: ", MAX_LENGTH);
 
-    unsigned char *hash = NULL;
-    size_t length = 0;
-
-    if (hash_password(master_password, &hash, &length) != 0)
+    if (vault_create(master_password, user->username, &record, &session) != 0)
     {
-        fprintf(stderr, "\tError: Could not securely hash the master password.\n");
-        free(master_password);
+        fprintf(stderr, "\tError: Could not create encrypted vault keys.\n");
+        clear_string(master_password);
         free_user(user);
+        vault_lock(&session);
+        OPENSSL_cleanse(&record, sizeof(record));
         return 1;
     }
 
-    user->password = hash;
-
-    int success = save_user(db, user);
-
-    free(master_password);
+    clear_string(master_password);
+    int success = save_user(db, user, &record);
     free_user(user);
+    vault_lock(&session);
+    OPENSSL_cleanse(&record, sizeof(record));
 
     return success;
 }
 
-int add_account_data(sqlite3 *db)
+int add_account_data(sqlite3 *db, const VaultSession *session)
 {
-    Account *account = (Account *)malloc(sizeof(Account));
+    Account *account = calloc(1, sizeof(Account));
 
+    if (account == NULL || session == NULL || !session->unlocked)
+    {
+        free(account);
+        fprintf(stderr, "\tError: Vault is locked.\n");
+        return 1;
+    }
     account->site = get_string("\tSite: ", MAX_LENGTH);
     account->username = get_string("\tUsername: ", MAX_LENGTH);
 
@@ -147,31 +139,33 @@ int add_account_data(sqlite3 *db)
         account->password = entered_password;
     }
 
-    account->user_id = atoi(getenv("SESSION_ID"));
+    account->user_id = session->user_id;
 
-    save_account(db, account);
+    int result = save_account(db, account, session);
+    if (result != 0)
+        fprintf(stderr, "\tError: Could not save encrypted account.\n");
 
     free_account(account);
 
-    return 0;
+    return result;
 }
 
-int delete_account(sqlite3 *db)
+int delete_account(sqlite3 *db, const VaultSession *session)
 {
     int *id = get_int("Account id: ");
 
-    delete_account_by_id(db, *id);
+    int result = delete_account_by_id(db, *id, session);
 
     free(id);
 
-    return 0;
+    return result;
 }
 
-int edit_account(sqlite3 *db)
+int edit_account(sqlite3 *db, const VaultSession *session)
 {
     int *id = get_int("Account id: ");
 
-    Account *account = get_account_by_id(db, *id);
+    Account *account = get_account_by_id(db, *id, session);
 
     if (account == NULL)
     {
@@ -180,8 +174,10 @@ int edit_account(sqlite3 *db)
     }
 
     // Free for the new data
-    free(account->username);
-    free(account->password);
+    clear_string(account->username);
+    account->username = NULL;
+    clear_string(account->password);
+    account->password = NULL;
 
     account->username = get_string("\tUsername: ", MAX_LENGTH);
     char *entered_password = get_string("\tPassword (enter * to use generated): ", MAX_LENGTH);
@@ -208,27 +204,30 @@ int edit_account(sqlite3 *db)
         account->password = entered_password;
     }
 
-    update_account(db, account);
+    int result = update_account(db, account, session);
 
     free_account(account);
     free(id);
 
-    return 0;
+    return result;
 }
 
-int list_all_accounts(sqlite3 *db)
+int list_all_accounts(sqlite3 *db, const VaultSession *session)
 {
-    int user_id = atoi(getenv("SESSION_ID"));
     int size;
 
-    Account *user_accounts = get_all_accounts(db, user_id, &size);
+    Account *user_accounts = get_all_accounts(db, &size, session);
 
     if (user_accounts == NULL)
     {
         return 1;
     }
 
-    print_accounts(user_accounts, size);
+    char *reveal = get_string(
+        "\tReveal stored passwords? WARNING: they will be visible in terminal output (y/n): ", 3);
+    int reveal_passwords = strcmp(reveal, "y") == 0;
+    free(reveal);
+    print_accounts(user_accounts, size, reveal_passwords);
 
     free(user_accounts);
 

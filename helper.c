@@ -1,3 +1,4 @@
+#include <openssl/crypto.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -153,7 +154,7 @@ char *get_string(char *message, int len)
     return str;
 }
 
-void print_accounts(Account *user_accounts, int size)
+void print_accounts(Account *user_accounts, int size, int reveal_passwords)
 {
     int max_id_width = strlen("Id");
     int max_site_width = strlen("Site");
@@ -163,7 +164,7 @@ void print_accounts(Account *user_accounts, int size)
     // Determine maximum column widths
     for (int i = 0; i < size; i++)
     {
-        int id_width = snprintf(NULL, 0, "%d", user_accounts[i].id);
+        int id_width = snprintf(NULL, 0, "%lld", (long long)user_accounts[i].id);
         if (id_width > max_id_width)
         {
             max_id_width = id_width;
@@ -181,7 +182,7 @@ void print_accounts(Account *user_accounts, int size)
             max_username_width = username_width;
         }
 
-        int password_width = strlen(user_accounts[i].password);
+        int password_width = reveal_passwords ? (int)strlen(user_accounts[i].password) : (int)strlen("[hidden]");
         if (password_width > max_password_width)
         {
             max_password_width = password_width;
@@ -220,10 +221,15 @@ void print_accounts(Account *user_accounts, int size)
 
     for (int i = 0; i < size; i++)
     {
-        printf("\n\t| %-2d | %-*d | %-*s | %-*s | %-*s |", 
-                i + 1, max_id_width, user_accounts[i].id, max_site_width, user_accounts[i].site,
-                max_username_width, user_accounts[i].username, max_password_width, user_accounts[i].password);
+        printf("\n\t| %-2d | %-*lld | %-*s | %-*s | %-*s |",
+                i + 1, max_id_width, (long long)user_accounts[i].id,
+                max_site_width, user_accounts[i].site,
+                max_username_width, user_accounts[i].username,
+                max_password_width, reveal_passwords ? user_accounts[i].password : "[hidden]");
 
+        OPENSSL_cleanse(user_accounts[i].site, strlen(user_accounts[i].site));
+        OPENSSL_cleanse(user_accounts[i].username, strlen(user_accounts[i].username));
+        OPENSSL_cleanse(user_accounts[i].password, strlen(user_accounts[i].password));
         free(user_accounts[i].site);
         free(user_accounts[i].username);
         free(user_accounts[i].password);

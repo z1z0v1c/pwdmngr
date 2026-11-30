@@ -13,7 +13,9 @@ A simple password management tool written in **C** that uses **SQLite** for data
 ## Features
 
 - User registration and login system with credential validation
-- Master passwords are stored as salted scrypt hashes
+- Master passwords use scrypt to derive a verifier and a key-encryption key
+- Account site names, usernames, and passwords are encrypted with AES-256-GCM
+- A random per-user data key is wrapped by the master-password-derived key
 - Password generation with customizable options:
   - Configurable password length
   - Character type selection
@@ -24,6 +26,7 @@ A simple password management tool written in **C** that uses **SQLite** for data
   - List all stored accounts
 - Option to use generated passwords or custom ones
 - Generated passwords stay hidden unless explicitly revealed; revealing displays them in terminal output
+- Stored account passwords are hidden in listings unless explicitly revealed
 - Memory leak detection through Valgrind integration
 
 ## Project Structure
@@ -34,12 +37,10 @@ The application includes the following files:
 |--------------|--------------|-------------|
 | main.c       | -            | Main program entry point, handles database connection and option selection |
 | application.c | application.h | Functions for handling user-selected options |
-| password.c | password.h | Secure password generation and master-password hashing |
+| password.c | password.h | Secure password generation, key derivation, and AES-GCM encryption |
 | database.c   | database.h   | Database manipulation functions |
 | models.c | models.h | Account and user data structures and cleanup |
-| helper.c     | helper.h     | Utility functions for user input, memory management, and password hashing |
-| user.c       | user.h       | User information data structure and operations |
-| account.c    | account.h    | Account information data structure and operations |
+| helper.c     | helper.h     | Utility functions for user input, memory management, and account display |
 
 Additional files:
 - `database.sql`: SQL schema for database creation
@@ -71,7 +72,9 @@ Additional files:
 
    The optional flag also accepts `true` or `yes`.
 
-   The application initializes the `users` and `accounts` tables on startup, including when `pwdmngr.db` is a new or empty file.
+   The application initializes the encrypted `users` and `accounts` schema on startup, including when `pwdmngr.db` is a new or empty file.
+
+   Existing databases using the previous plaintext account schema are not migrated. Back up any database you need to keep; only replace it with a fresh database if its data is disposable.
 
 2. Build and run the application:
 

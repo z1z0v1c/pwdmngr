@@ -1,10 +1,12 @@
 #ifndef HEADER_FILE_MODELS_H
 #define HEADER_FILE_MODELS_H
 
+#include <stdint.h>
+
 typedef struct
 {
-    int id;
-    int user_id;
+    int64_t id;
+    int64_t user_id;
     char *site;
     char *username;
     char *password;
@@ -15,7 +17,6 @@ typedef struct
     char *first_name;
     char *last_name;
     char *username;
-    unsigned char *password;
 } User;
 
 void free_account(Account *account);

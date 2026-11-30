@@ -1,7 +1,8 @@
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
-#include <openssl/sha.h>
+#include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,16 +15,7 @@
 int is_password_generated = 0;
 char *generated_password = NULL;
 
-static int secure_random_bytes(unsigned char *bytes, int length)
-{
-    if (RAND_priv_bytes(bytes, length) == 1)
-        return 0;
-
-    if (RAND_bytes(bytes, length) == 1)
-        return 0;
-
-    return -1;
-}
+static int random_bytes(unsigned char *bytes, int length);
 
 void free_password(void)
 {
@@ -63,7 +55,7 @@ int generate_password(void)
 
         do
         {
-            if (secure_random_bytes(&random_byte, 1) != 0)
+            if (random_bytes(&random_byte, 1) != 0)
             {
                 fprintf(stderr, "Secure random number generation failed\n");
                 free_all(5, length, use_upcase, use_lwcase, use_num, use_spec);
@@ -122,132 +114,392 @@ int generate_password(void)
 }
 
 #define SCRYPT_SALT_LENGTH 16
-#define SCRYPT_KEY_LENGTH 32
-#define SCRYPT_RECORD_LENGTH 101
+#define SCRYPT_OUTPUT_LENGTH (VAULT_KEY_LENGTH * 2)
 #define SCRYPT_N 32768
 #define SCRYPT_R 8
 #define SCRYPT_P 1
 #define SCRYPT_MAX_MEMORY (64 * 1024 * 1024)
+#define ACCOUNT_PAYLOAD_VERSION 1
 
-static void encode_hex(const unsigned char *input, size_t length, char *output)
+static int derive_master_keys(const char *master_password, const unsigned char *salt,
+                              unsigned char *material)
 {
-    static const char digits[] = "0123456789abcdef";
-
-    for (size_t i = 0; i < length; i++)
-    {
-        output[i * 2] = digits[input[i] >> 4];
-        output[i * 2 + 1] = digits[input[i] & 0x0f];
-    }
-}
-
-static int decode_hex(const char *input, size_t length, unsigned char *output)
-{
-    for (size_t i = 0; i < length; i++)
-    {
-        unsigned char high = input[i * 2];
-        unsigned char low = input[i * 2 + 1];
-        int high_value = high >= '0' && high <= '9' ? high - '0' :
-                         high >= 'a' && high <= 'f' ? high - 'a' + 10 : -1;
-        int low_value = low >= '0' && low <= '9' ? low - '0' :
-                        low >= 'a' && low <= 'f' ? low - 'a' + 10 : -1;
-
-        if (high_value < 0 || low_value < 0)
-            return -1;
-
-        output[i] = (unsigned char)((high_value << 4) | low_value);
-    }
-
-    return 0;
-}
-
-static int derive_scrypt_key(const char *password, const unsigned char *salt, unsigned char *key)
-{
-    return EVP_PBE_scrypt(password, strlen(password), salt, SCRYPT_SALT_LENGTH,
+    return EVP_PBE_scrypt(master_password, strlen(master_password), salt, SCRYPT_SALT_LENGTH,
                           SCRYPT_N, SCRYPT_R, SCRYPT_P, SCRYPT_MAX_MEMORY,
-                          key, SCRYPT_KEY_LENGTH) == 1 ? 0 : -1;
+                          material, SCRYPT_OUTPUT_LENGTH) == 1 ? 0 : -1;
 }
 
-int hash_password(const char *password, unsigned char **hash, size_t *length)
+static int random_bytes(unsigned char *bytes, int length)
 {
-    unsigned char salt[SCRYPT_SALT_LENGTH];
-    unsigned char key[SCRYPT_KEY_LENGTH];
-    char *record;
+    if (RAND_priv_bytes(bytes, length) == 1)
+        return 0;
 
-    if (password == NULL || hash == NULL || length == NULL)
-        return -1;
+    return RAND_bytes(bytes, length) == 1 ? 0 : -1;
+}
 
-    *hash = NULL;
-    *length = 0;
+static void write_u32(unsigned char *output, uint32_t value)
+{
+    output[0] = (unsigned char)(value >> 24);
+    output[1] = (unsigned char)(value >> 16);
+    output[2] = (unsigned char)(value >> 8);
+    output[3] = (unsigned char)value;
+}
 
-    if (secure_random_bytes(salt, sizeof(salt)) != 0 ||
-        derive_scrypt_key(password, salt, key) != 0)
+static uint32_t read_u32(const unsigned char *input)
+{
+    return ((uint32_t)input[0] << 24) |
+           ((uint32_t)input[1] << 16) |
+           ((uint32_t)input[2] << 8) |
+           (uint32_t)input[3];
+}
+
+static void write_u64(unsigned char *output, uint64_t value)
+{
+    for (int i = 7; i >= 0; i--)
     {
-        OPENSSL_cleanse(key, sizeof(key));
-        return -1;
+        output[i] = (unsigned char)value;
+        value >>= 8;
     }
+}
 
-    record = malloc(SCRYPT_RECORD_LENGTH + 1);
-    if (record == NULL)
-    {
-        OPENSSL_cleanse(key, sizeof(key));
+static int make_account_aad(int64_t user_id, int64_t account_id, unsigned char aad[34])
+{
+    static const unsigned char context[] = "pwdmngr-account-v1";
+
+    if (user_id <= 0 || account_id <= 0)
         return -1;
-    }
 
-    memcpy(record, "SC1$", 4);
-    encode_hex(salt, sizeof(salt), record + 4);
-    record[36] = '$';
-    encode_hex(key, sizeof(key), record + 37);
-    record[SCRYPT_RECORD_LENGTH] = '\0';
+    memcpy(aad, context, sizeof(context) - 1);
+    write_u64(aad + sizeof(context) - 1, (uint64_t)user_id);
+    write_u64(aad + sizeof(context) - 1 + 8, (uint64_t)account_id);
+    return (int)(sizeof(context) - 1 + 16);
+}
 
-    OPENSSL_cleanse(key, sizeof(key));
-    *hash = (unsigned char *)record;
-    *length = SCRYPT_RECORD_LENGTH;
+static int make_wrap_aad(const char *username, unsigned char **aad, size_t *aad_length)
+{
+    static const unsigned char context[] = "pwdmngr-dek-wrap-v1";
+    size_t username_length = strlen(username);
+
+    if (username_length > INT_MAX - sizeof(context))
+        return -1;
+
+    *aad_length = sizeof(context) - 1 + username_length;
+    *aad = malloc(*aad_length);
+    if (*aad == NULL)
+        return -1;
+
+    memcpy(*aad, context, sizeof(context) - 1);
+    memcpy(*aad + sizeof(context) - 1, username, username_length);
     return 0;
 }
 
-int verify_password(const char *password, const unsigned char *hash, size_t length, int *needs_rehash)
+static int gcm_encrypt(const unsigned char key[VAULT_KEY_LENGTH],
+                       const unsigned char nonce[VAULT_NONCE_LENGTH],
+                       const unsigned char *aad, size_t aad_length,
+                       const unsigned char *plaintext, size_t plaintext_length,
+                       unsigned char *ciphertext, unsigned char tag[VAULT_TAG_LENGTH])
 {
-    unsigned char salt[SCRYPT_SALT_LENGTH];
-    unsigned char expected_key[SCRYPT_KEY_LENGTH];
-    unsigned char actual_key[SCRYPT_KEY_LENGTH];
-    unsigned char legacy_hash[EVP_MAX_MD_SIZE];
-    unsigned int legacy_hash_length = 0;
+    EVP_CIPHER_CTX *ctx = NULL;
+    int output_length = 0;
+    int final_length = 0;
+    int ok = -1;
 
-    if (password == NULL || hash == NULL || needs_rehash == NULL)
+    if (aad_length > INT_MAX || plaintext_length > INT_MAX)
         return -1;
 
-    *needs_rehash = 0;
+    ctx = EVP_CIPHER_CTX_new();
+    if (ctx == NULL)
+        goto cleanup;
 
-    if (length == SHA256_DIGEST_LENGTH)
+    if (EVP_EncryptInit_ex(ctx, EVP_aes_256_gcm(), NULL, NULL, NULL) != 1 ||
+        EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, VAULT_NONCE_LENGTH, NULL) != 1 ||
+        EVP_EncryptInit_ex(ctx, NULL, NULL, key, nonce) != 1 ||
+        EVP_EncryptUpdate(ctx, NULL, &output_length, aad, (int)aad_length) != 1 ||
+        EVP_EncryptUpdate(ctx, ciphertext, &output_length, plaintext, (int)plaintext_length) != 1 ||
+        EVP_EncryptFinal_ex(ctx, ciphertext + output_length, &final_length) != 1 ||
+        EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_GET_TAG, VAULT_TAG_LENGTH, tag) != 1)
+        goto cleanup;
+
+    if ((size_t)(output_length + final_length) != plaintext_length)
+        goto cleanup;
+
+    ok = 0;
+
+cleanup:
+    EVP_CIPHER_CTX_free(ctx);
+    return ok;
+}
+
+static int gcm_decrypt(const unsigned char key[VAULT_KEY_LENGTH],
+                       const unsigned char nonce[VAULT_NONCE_LENGTH],
+                       const unsigned char *aad, size_t aad_length,
+                       const unsigned char *ciphertext, size_t ciphertext_length,
+                       const unsigned char tag[VAULT_TAG_LENGTH],
+                       unsigned char *plaintext)
+{
+    EVP_CIPHER_CTX *ctx = NULL;
+    int output_length = 0;
+    int final_length = 0;
+    int ok = -1;
+
+    if (aad_length > INT_MAX || ciphertext_length > INT_MAX)
+        return -1;
+
+    ctx = EVP_CIPHER_CTX_new();
+    if (ctx == NULL)
+        goto cleanup;
+
+    if (EVP_DecryptInit_ex(ctx, EVP_aes_256_gcm(), NULL, NULL, NULL) != 1 ||
+        EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, VAULT_NONCE_LENGTH, NULL) != 1 ||
+        EVP_DecryptInit_ex(ctx, NULL, NULL, key, nonce) != 1 ||
+        EVP_DecryptUpdate(ctx, NULL, &output_length, aad, (int)aad_length) != 1 ||
+        EVP_DecryptUpdate(ctx, plaintext, &output_length, ciphertext, (int)ciphertext_length) != 1 ||
+        EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, VAULT_TAG_LENGTH, (void *)tag) != 1 ||
+        EVP_DecryptFinal_ex(ctx, plaintext + output_length, &final_length) != 1)
+        goto cleanup;
+
+    if ((size_t)(output_length + final_length) != ciphertext_length)
+        goto cleanup;
+
+    ok = 0;
+
+cleanup:
+    EVP_CIPHER_CTX_free(ctx);
+    return ok;
+}
+
+int vault_create(const char *master_password, const char *username, VaultRecord *record,
+                 VaultSession *session)
+{
+    unsigned char key_material[SCRYPT_OUTPUT_LENGTH];
+    unsigned char *aad = NULL;
+    size_t aad_length = 0;
+    int status = -1;
+
+    if (master_password == NULL || username == NULL || record == NULL || session == NULL)
+        return -1;
+
+    memset(record, 0, sizeof(*record));
+    memset(session, 0, sizeof(*session));
+
+    if (random_bytes(record->salt, sizeof(record->salt)) != 0 ||
+        derive_master_keys(master_password, record->salt, key_material) != 0 ||
+        random_bytes(session->data_key, sizeof(session->data_key)) != 0 ||
+        random_bytes(record->wrap_nonce, sizeof(record->wrap_nonce)) != 0 ||
+        make_wrap_aad(username, &aad, &aad_length) != 0)
+        goto cleanup;
+
+    memcpy(record->verifier, key_material, VAULT_KEY_LENGTH);
+    if (gcm_encrypt(key_material + VAULT_KEY_LENGTH, record->wrap_nonce, aad, aad_length,
+                    session->data_key, sizeof(session->data_key), record->wrapped_key,
+                    record->wrap_tag) != 0)
+        goto cleanup;
+
+    session->unlocked = 1;
+    status = 0;
+
+cleanup:
+    if (status != 0)
+        vault_lock(session);
+    OPENSSL_cleanse(key_material, sizeof(key_material));
+    free(aad);
+    return status;
+}
+
+int vault_unlock(const char *master_password, const char *username, const VaultRecord *record,
+                 VaultSession *session)
+{
+    unsigned char key_material[SCRYPT_OUTPUT_LENGTH];
+    unsigned char *aad = NULL;
+    size_t aad_length = 0;
+    int status = -1;
+
+    if (master_password == NULL || username == NULL || record == NULL || session == NULL)
+        return -1;
+
+    memset(session, 0, sizeof(*session));
+
+    if (derive_master_keys(master_password, record->salt, key_material) != 0)
+        goto cleanup;
+
+    if (CRYPTO_memcmp(key_material, record->verifier, VAULT_KEY_LENGTH) != 0)
     {
-        if (EVP_Digest(password, strlen(password), legacy_hash, &legacy_hash_length,
-                       EVP_sha256(), NULL) != 1)
-            return -1;
-
-        if (legacy_hash_length == SHA256_DIGEST_LENGTH &&
-            CRYPTO_memcmp(hash, legacy_hash, SHA256_DIGEST_LENGTH) == 0)
-        {
-            *needs_rehash = 1;
-            OPENSSL_cleanse(legacy_hash, sizeof(legacy_hash));
-            return 1;
-        }
-
-        OPENSSL_cleanse(legacy_hash, sizeof(legacy_hash));
-        return 0;
+        status = 0;
+        goto cleanup;
     }
 
-    if (length != SCRYPT_RECORD_LENGTH || memcmp(hash, "SC1$", 4) != 0 ||
-        hash[36] != '$' ||
-        decode_hex((const char *)hash + 4, SCRYPT_SALT_LENGTH, salt) != 0 ||
-        decode_hex((const char *)hash + 37, SCRYPT_KEY_LENGTH, expected_key) != 0)
-        return 0;
+    if (make_wrap_aad(username, &aad, &aad_length) != 0 ||
+        gcm_decrypt(key_material + VAULT_KEY_LENGTH, record->wrap_nonce, aad, aad_length,
+                    record->wrapped_key, sizeof(record->wrapped_key), record->wrap_tag,
+                    session->data_key) != 0)
+        goto cleanup;
 
-    if (derive_scrypt_key(password, salt, actual_key) != 0)
+    session->unlocked = 1;
+    status = 1;
+
+cleanup:
+    if (status != 1)
+        vault_lock(session);
+    OPENSSL_cleanse(key_material, sizeof(key_material));
+    free(aad);
+    return status;
+}
+
+void vault_lock(VaultSession *session)
+{
+    if (session != NULL)
+        OPENSSL_cleanse(session, sizeof(*session));
+}
+
+int encrypt_account(const VaultSession *session, int64_t user_id, int64_t account_id,
+                    const char *site, const char *username, const char *password,
+                    EncryptedAccount *encrypted)
+{
+    size_t site_length;
+    size_t username_length;
+    size_t password_length;
+    size_t payload_length;
+    unsigned char *payload = NULL;
+    unsigned char aad[34];
+    int aad_length;
+    int status = -1;
+
+    if (session == NULL || !session->unlocked || site == NULL || username == NULL ||
+        password == NULL || encrypted == NULL)
         return -1;
 
-    int matches = CRYPTO_memcmp(expected_key, actual_key, sizeof(actual_key)) == 0;
-    OPENSSL_cleanse(actual_key, sizeof(actual_key));
-    OPENSSL_cleanse(expected_key, sizeof(expected_key));
+    memset(encrypted, 0, sizeof(*encrypted));
+    site_length = strlen(site);
+    username_length = strlen(username);
+    password_length = strlen(password);
 
-    return matches;
+    if (site_length > UINT32_MAX || username_length > UINT32_MAX ||
+        password_length > UINT32_MAX || site_length > SIZE_MAX - 13 ||
+        username_length > SIZE_MAX - 13 - site_length ||
+        password_length > SIZE_MAX - 13 - site_length - username_length)
+        return -1;
+
+    payload_length = 13 + site_length + username_length + password_length;
+    if (payload_length > INT_MAX)
+        return -1;
+
+    payload = malloc(payload_length);
+    encrypted->ciphertext = malloc(payload_length);
+    if (payload == NULL || encrypted->ciphertext == NULL)
+        goto cleanup;
+
+    payload[0] = ACCOUNT_PAYLOAD_VERSION;
+    write_u32(payload + 1, (uint32_t)site_length);
+    write_u32(payload + 5, (uint32_t)username_length);
+    write_u32(payload + 9, (uint32_t)password_length);
+    memcpy(payload + 13, site, site_length);
+    memcpy(payload + 13 + site_length, username, username_length);
+    memcpy(payload + 13 + site_length + username_length, password, password_length);
+
+    aad_length = make_account_aad(user_id, account_id, aad);
+    if (aad_length < 0 ||
+        random_bytes(encrypted->nonce, sizeof(encrypted->nonce)) != 0 ||
+        gcm_encrypt(session->data_key, encrypted->nonce, aad, (size_t)aad_length,
+                    payload, payload_length, encrypted->ciphertext, encrypted->tag) != 0)
+        goto cleanup;
+
+    encrypted->ciphertext_length = payload_length;
+    status = 0;
+
+cleanup:
+    if (payload != NULL)
+    {
+        OPENSSL_cleanse(payload, payload_length);
+        free(payload);
+    }
+    if (status != 0)
+        encrypted_account_clear(encrypted);
+    return status;
+}
+
+int decrypt_account(const VaultSession *session, int64_t user_id, int64_t account_id,
+                    const unsigned char *ciphertext, size_t ciphertext_length,
+                    const unsigned char *nonce, size_t nonce_length,
+                    const unsigned char *tag, size_t tag_length,
+                    char **site, char **username, char **password)
+{
+    unsigned char *payload = NULL;
+    unsigned char aad[34];
+    size_t site_length;
+    size_t username_length;
+    size_t password_length;
+    int aad_length;
+    int status = -1;
+
+    if (site != NULL)
+        *site = NULL;
+    if (username != NULL)
+        *username = NULL;
+    if (password != NULL)
+        *password = NULL;
+
+    if (session == NULL || !session->unlocked || ciphertext == NULL || ciphertext_length < 13 ||
+        nonce == NULL || nonce_length != VAULT_NONCE_LENGTH ||
+        tag == NULL || tag_length != VAULT_TAG_LENGTH ||
+        site == NULL || username == NULL || password == NULL ||
+        ciphertext_length > INT_MAX)
+        return -1;
+
+    payload = malloc(ciphertext_length);
+    if (payload == NULL)
+        return -1;
+
+    aad_length = make_account_aad(user_id, account_id, aad);
+    if (aad_length < 0 ||
+        gcm_decrypt(session->data_key, nonce, aad, (size_t)aad_length,
+                    ciphertext, ciphertext_length, tag, payload) != 0)
+        goto cleanup;
+
+    if (payload[0] != ACCOUNT_PAYLOAD_VERSION)
+        goto cleanup;
+
+    site_length = read_u32(payload + 1);
+    username_length = read_u32(payload + 5);
+    password_length = read_u32(payload + 9);
+    if (site_length > ciphertext_length - 13 ||
+        username_length > ciphertext_length - 13 - site_length ||
+        password_length != ciphertext_length - 13 - site_length - username_length)
+        goto cleanup;
+
+    *site = malloc(site_length + 1);
+    *username = malloc(username_length + 1);
+    *password = malloc(password_length + 1);
+    if (*site == NULL || *username == NULL || *password == NULL)
+        goto cleanup;
+
+    memcpy(*site, payload + 13, site_length);
+    (*site)[site_length] = '\0';
+    memcpy(*username, payload + 13 + site_length, username_length);
+    (*username)[username_length] = '\0';
+    memcpy(*password, payload + 13 + site_length + username_length, password_length);
+    (*password)[password_length] = '\0';
+    status = 0;
+
+cleanup:
+    OPENSSL_cleanse(payload, ciphertext_length);
+    free(payload);
+    if (status != 0)
+    {
+        free(*site);
+        free(*username);
+        free(*password);
+        *site = NULL;
+        *username = NULL;
+        *password = NULL;
+    }
+    return status;
+}
+
+void encrypted_account_clear(EncryptedAccount *encrypted)
+{
+    if (encrypted != NULL)
+    {
+        free(encrypted->ciphertext);
+        OPENSSL_cleanse(encrypted, sizeof(*encrypted));
+    }
 }
