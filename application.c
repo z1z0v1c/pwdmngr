@@ -5,6 +5,7 @@
 #include "application.h"
 #include "database.h"
 #include "helper.h"
+#include "models.h"
 #include "password.h"
 
 #define MAX_LENGTH 30

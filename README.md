@@ -36,6 +36,7 @@ The application includes the following files:
 | application.c | application.h | Functions for handling user-selected options |
 | password.c | password.h | Secure password generation and master-password hashing |
 | database.c   | database.h   | Database manipulation functions |
+| models.c | models.h | Account and user data structures and cleanup |
 | helper.c     | helper.h     | Utility functions for user input, memory management, and password hashing |
 | user.c       | user.h       | User information data structure and operations |
 | account.c    | account.h    | Account information data structure and operations |

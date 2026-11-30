@@ -1,5 +1,13 @@
 #include <stdlib.h>
-#include "user.h"
+#include "models.h"
+
+void free_account(Account *account)
+{
+    free(account->site);
+    free(account->username);
+    free(account->password);
+    free(account);
+}
 
 void free_user(User *user)
 {

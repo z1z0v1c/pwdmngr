@@ -1,7 +1,7 @@
 #ifndef HEADER_FILE_HELPER_H
 #define HEADER_FILE_HELPER_H
 
-#include "account.h"
+#include "models.h"
 
 // Free memory for all args 
 void free_all(int count, ...);

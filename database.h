@@ -3,8 +3,7 @@
 
 #include <sqlite3.h>
 #include <stddef.h>
-#include "account.h"
-#include "user.h"
+#include "models.h"
 
 int delete_account_by_id(sqlite3 *db, int id);
 Account *get_account_by_id(sqlite3 *db, int id);
