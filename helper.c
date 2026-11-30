@@ -68,6 +68,7 @@ void free_all(int count, ...)
         char *ptr = va_arg(args, char *);
         if (ptr != NULL)
         {
+            OPENSSL_cleanse(ptr, strlen(ptr) + 1);
             free(ptr);
         }
     }
@@ -230,12 +231,14 @@ char *get_string(const char *message, int len)
             perror("Could not read input");
         else
             fprintf(stderr, "End of input while reading string.\n");
+        OPENSSL_cleanse(str, (size_t)len + 2);
         free(str);
         return NULL;
     }
     if (ferror(stdin))
     {
         perror("Could not read input");
+        OPENSSL_cleanse(str, (size_t)len + 2);
         free(str);
         return NULL;
     }
@@ -257,6 +260,7 @@ char *get_string(const char *message, int len)
         }
 
         fprintf(stderr, "Input exceeds the maximum length of %d characters.\n", len);
+        OPENSSL_cleanse(str, (size_t)len + 2);
         free(str);
         return NULL;
     }
@@ -264,8 +268,14 @@ char *get_string(const char *message, int len)
     return str;
 }
 
-void print_accounts(Account *user_accounts, int size, int reveal_passwords)
+int print_accounts(Account *user_accounts, int size, int reveal_passwords)
 {
+    if (size < 0 || (size > 0 && user_accounts == NULL))
+    {
+        fprintf(stderr, "Invalid account list.\n");
+        return -1;
+    }
+
     int max_id_width = strlen("Id");
     int max_site_width = strlen("Site");
     int max_username_width = strlen("Username");
@@ -299,20 +309,30 @@ void print_accounts(Account *user_accounts, int size, int reveal_passwords)
         }
     }
 
-    // Allocate memory for the arrays and initialize all the characters with dashes
     char *id_dashes = malloc(max_id_width + 1);
+    char *site_dashes = malloc(max_site_width + 1);
+    char *username_dashes = malloc(max_username_width + 1);
+    char *password_dashes = malloc(max_password_width + 1);
+    if (id_dashes == NULL || site_dashes == NULL ||
+        username_dashes == NULL || password_dashes == NULL)
+    {
+        fprintf(stderr, "Could not allocate account table formatting.\n");
+        free(id_dashes);
+        free(site_dashes);
+        free(username_dashes);
+        free(password_dashes);
+        return -1;
+    }
+
     memset(id_dashes, '-', max_id_width);       
     id_dashes[max_id_width] = '\0';
 
-    char *site_dashes = malloc(max_site_width + 1);
     memset(site_dashes, '-', max_site_width);
     site_dashes[max_site_width] = '\0';
 
-    char *username_dashes = malloc(max_username_width + 1);
     memset(username_dashes, '-', max_username_width);
     username_dashes[max_username_width] = '\0';
 
-    char *password_dashes = malloc(max_password_width + 1);
     memset(password_dashes, '-', max_password_width);
     password_dashes[max_password_width] = '\0';
 
@@ -337,12 +357,6 @@ void print_accounts(Account *user_accounts, int size, int reveal_passwords)
                 max_username_width, user_accounts[i].username,
                 max_password_width, reveal_passwords ? user_accounts[i].password : "[hidden]");
 
-        OPENSSL_cleanse(user_accounts[i].site, strlen(user_accounts[i].site));
-        OPENSSL_cleanse(user_accounts[i].username, strlen(user_accounts[i].username));
-        OPENSSL_cleanse(user_accounts[i].password, strlen(user_accounts[i].password));
-        free(user_accounts[i].site);
-        free(user_accounts[i].username);
-        free(user_accounts[i].password);
     }
 
     printf("\n\t+----+-%*s-+-%*s-+-%*s-+-%*s-+",
@@ -352,4 +366,5 @@ void print_accounts(Account *user_accounts, int size, int reveal_passwords)
     printf("%s", "\n");
 
     free_all(4, id_dashes, site_dashes, username_dashes, password_dashes);
+    return 0;
 }

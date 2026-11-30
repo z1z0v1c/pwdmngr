@@ -82,14 +82,6 @@ int delete_account_by_id(sqlite3 *db, int64_t id, const VaultSession *session)
     return 0;
 }
 
-static void clear_account_fields(Account *account)
-{
-    free(account->site);
-    free(account->username);
-    free(account->password);
-    memset(account, 0, sizeof(*account));
-}
-
 static int read_encrypted_account(sqlite3_stmt *stmt, const VaultSession *session, Account *account)
 {
     const unsigned char *ciphertext = sqlite3_column_blob(stmt, 2);
@@ -157,7 +149,7 @@ Account *get_account_by_id(sqlite3 *db, int64_t id, const VaultSession *session)
     {
         fprintf(stderr, "Account data failed authentication or decryption.\n");
         sqlite3_finalize(stmt);
-        clear_account_fields(account);
+        clear_account(account);
         free(account);
         return NULL;
     }
@@ -218,9 +210,9 @@ Account *get_all_accounts(sqlite3 *db, int *size, const VaultSession *session)
         if (rc != SQLITE_NOMEM && rc != SQLITE_ERROR)
             fprintf(stderr, "Failed to read account list: %s\n", sqlite3_errmsg(db));
         for (int i = 0; i < count; i++)
-            clear_account_fields(&accounts[i]);
+            clear_account(&accounts[i]);
         if (count < capacity)
-            clear_account_fields(&accounts[count]);
+            clear_account(&accounts[count]);
         free(accounts);
         sqlite3_finalize(stmt);
         return NULL;

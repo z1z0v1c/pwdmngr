@@ -19,10 +19,13 @@ static int random_bytes(unsigned char *bytes, int length);
 
 void free_password(void)
 {
-    if (is_password_generated)
+    if (generated_password != NULL)
     {
+        OPENSSL_cleanse(generated_password, strlen(generated_password) + 1);
         free(generated_password);
+        generated_password = NULL;
     }
+    is_password_generated = 0;
 }
 
 int generate_password(void)
@@ -81,8 +84,10 @@ int generate_password(void)
             {
                 fprintf(stderr, "Secure random number generation failed\n");
                 free_all(4, use_upcase, use_lwcase, use_num, use_spec);
+                OPENSSL_cleanse(generated_password, (size_t)length + 1);
                 free(generated_password);
                 generated_password = NULL;
+                is_password_generated = 0;
                 return 1;
             }
         } while (random_byte >= 188);
@@ -128,6 +133,10 @@ int generate_password(void)
     if (reveal == NULL)
     {
         free_all(4, use_upcase, use_lwcase, use_num, use_spec);
+        OPENSSL_cleanse(generated_password, (size_t)length + 1);
+        free(generated_password);
+        generated_password = NULL;
+        is_password_generated = 0;
         return 1;
     }
 
@@ -453,9 +462,9 @@ int decrypt_account(const VaultSession *session, int64_t user_id, int64_t accoun
 {
     unsigned char *payload = NULL;
     unsigned char aad[34];
-    size_t site_length;
-    size_t username_length;
-    size_t password_length;
+    size_t site_length = 0;
+    size_t username_length = 0;
+    size_t password_length = 0;
     int aad_length;
     int status = -1;
 
@@ -513,6 +522,12 @@ cleanup:
     free(payload);
     if (status != 0)
     {
+        if (*site != NULL)
+            OPENSSL_cleanse(*site, site_length + 1);
+        if (*username != NULL)
+            OPENSSL_cleanse(*username, username_length + 1);
+        if (*password != NULL)
+            OPENSSL_cleanse(*password, password_length + 1);
         free(*site);
         free(*username);
         free(*password);

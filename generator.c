@@ -1,3 +1,4 @@
+#include <openssl/crypto.h>
 #include <openssl/rand.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,10 +25,13 @@ static int secure_random_byte(unsigned char *byte)
 
 void free_password(void)
 {
-    if (is_password_generated)
+    if (generated_password != NULL)
     {
+        OPENSSL_cleanse(generated_password, strlen(generated_password) + 1);
         free(generated_password);
+        generated_password = NULL;
     }
+    is_password_generated = 0;
 }
 
 int generate_password(void)
@@ -86,8 +90,10 @@ int generate_password(void)
             {
                 fprintf(stderr, "Secure random number generation failed\n");
                 free_all(4, use_upcase, use_lwcase, use_num, use_spec);
+                OPENSSL_cleanse(generated_password, (size_t)length + 1);
                 free(generated_password);
                 generated_password = NULL;
+                is_password_generated = 0;
                 return 1;
             }
         } while (random_byte >= 188);
@@ -133,6 +139,10 @@ int generate_password(void)
     if (reveal == NULL)
     {
         free_all(4, use_upcase, use_lwcase, use_num, use_spec);
+        OPENSSL_cleanse(generated_password, (size_t)length + 1);
+        free(generated_password);
+        generated_password = NULL;
+        is_password_generated = 0;
         return 1;
     }
 

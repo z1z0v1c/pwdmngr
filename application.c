@@ -15,7 +15,7 @@ static void clear_string(char *value)
 {
     if (value != NULL)
     {
-        OPENSSL_cleanse(value, strlen(value));
+        OPENSSL_cleanse(value, strlen(value) + 1);
         free(value);
     }
 }
@@ -171,21 +171,20 @@ int add_account_data(sqlite3 *db, const VaultSession *session)
         {
             printf("\tError: Password not generated.\n");
 
-            // Password not assigned, can't use free_account
-            free_all(4, account->site, account->username, account, entered_password);
+            free_account(account);
+            clear_string(entered_password);
 
             return 1;
         }
         else
         {
             account->password = generated_password;
+            generated_password = NULL;
 
-            // The generated password has been used, a new one and no freeing is needed
             is_password_generated = 0;
         }
 
-        // The entered password is not needed
-        free(entered_password);
+        clear_string(entered_password);
     }
     else
     {
@@ -250,7 +249,7 @@ int edit_account(sqlite3 *db, const VaultSession *session)
             account->password = get_string("Password not generated! Enter another one: ", MAX_LENGTH);
             if (account->password == NULL)
             {
-                free(entered_password);
+                clear_string(entered_password);
                 free_account(account);
                 return 1;
             }
@@ -258,13 +257,12 @@ int edit_account(sqlite3 *db, const VaultSession *session)
         else
         {
             account->password = generated_password;
+            generated_password = NULL;
 
-            // The generated password has been used, a new one and no freeing is needed
             is_password_generated = 0;
         }
 
-        // The entered password is not needed
-        free(entered_password);
+        clear_string(entered_password);
     }
     else
     {
@@ -293,15 +291,13 @@ int list_all_accounts(sqlite3 *db, const VaultSession *session)
         "\tReveal stored passwords? WARNING: they will be visible in terminal output (y/n): ", 3);
     if (reveal == NULL)
     {
-        free(user_accounts);
+        free_account_list(user_accounts, (size_t)size);
         return 1;
     }
 
     int reveal_passwords = strcmp(reveal, "y") == 0;
     free(reveal);
-    print_accounts(user_accounts, size, reveal_passwords);
-
-    free(user_accounts);
-
-    return 0;
+    int result = print_accounts(user_accounts, size, reveal_passwords);
+    free_account_list(user_accounts, (size_t)size);
+    return result == 0 ? 0 : 1;
 }

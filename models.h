@@ -1,6 +1,7 @@
 #ifndef HEADER_FILE_MODELS_H
 #define HEADER_FILE_MODELS_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct
@@ -20,6 +21,10 @@ typedef struct
 } User;
 
 void free_account(Account *account);
+// Cleanses owned fields but keeps the Account allocation.
+void clear_account(Account *account);
+// Cleanses each account and frees the array.
+void free_account_list(Account *accounts, size_t count);
 void free_user(User *user);
 
 #endif

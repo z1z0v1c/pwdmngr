@@ -3,7 +3,7 @@
 
 #include "models.h"
 
-// Free memory for all args 
+// Securely frees string arguments.
 void free_all(int count, ...);
 
 // Returns 0 on success and -1 when input cannot be read.
@@ -14,7 +14,7 @@ char *get_password(char *tip, int len);
 
 char *get_string(const char *tip, int length);
 
-// Formatted printing of all users accounts
-void print_accounts(Account *user_accounts, int size, int reveal_passwords);
+// Prints account records without taking ownership of them.
+int print_accounts(Account *user_accounts, int size, int reveal_passwords);
 
 #endif
