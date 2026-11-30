@@ -22,6 +22,7 @@ A simple password management tool written in **C** that uses **SQLite** for data
   - Delete accounts
   - List all stored accounts
 - Option to use generated passwords or custom ones
+- Generated passwords stay hidden unless explicitly revealed; revealing displays them in terminal output
 - Memory leak detection through Valgrind integration
 
 ## Project Structure

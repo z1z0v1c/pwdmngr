@@ -106,9 +106,14 @@ int generate_password(void)
 
     is_password_generated = 1;
 
-    printf("\n\t%s\n", generated_password);
+    char *reveal = get_string(
+        "\n\tReveal generated password? WARNING: it will be visible in terminal output (y/n): ", 3);
+    if (strcmp(reveal, "y") == 0)
+    {
+        printf("\t%s\n", generated_password);
+    }
 
-    free_all(5, length, use_upcase, use_lwcase, use_num, use_spec);
+    free_all(6, length, use_upcase, use_lwcase, use_num, use_spec, reveal);
 
     return 0;
 }
