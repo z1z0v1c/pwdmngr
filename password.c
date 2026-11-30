@@ -6,30 +6,32 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "application.h"
 #include "password.h"
 #include "helper.h"
 
 #define LOWEST '!'
 #define HIGHEST '~'
 
-int is_password_generated = 0;
-char *generated_password = NULL;
-
 static int random_bytes(unsigned char *bytes, int length);
 
-void free_password(void)
+void free_password(Application *app)
 {
-    if (generated_password != NULL)
-    {
-        OPENSSL_cleanse(generated_password, strlen(generated_password) + 1);
-        free(generated_password);
-        generated_password = NULL;
-    }
-    is_password_generated = 0;
+    if (app == NULL || app->generated_password == NULL)
+        return;
+
+    OPENSSL_cleanse(app->generated_password, strlen(app->generated_password) + 1);
+    free(app->generated_password);
+    app->generated_password = NULL;
 }
 
-int generate_password(void)
+int generate_password(Application *app)
 {
+    if (app == NULL)
+        return 1;
+
+    free_password(app);
+
     char *use_upcase = get_string("\tInclude uppercase letters? (y/n): ", 3);
     char *use_lwcase = get_string("\tInclude lowercase letters? (y/n): ", 3);
     char *use_num = get_string("\tInclude numbers? (y/n): ", 3);
@@ -66,8 +68,8 @@ int generate_password(void)
         return 1;
     }
 
-    generated_password = malloc((size_t)length + 1);
-    if (generated_password == NULL)
+    app->generated_password = malloc((size_t)length + 1);
+    if (app->generated_password == NULL)
     {
         perror("Could not allocate generated password");
         free_all(4, use_upcase, use_lwcase, use_num, use_spec);
@@ -84,10 +86,9 @@ int generate_password(void)
             {
                 fprintf(stderr, "Secure random number generation failed\n");
                 free_all(4, use_upcase, use_lwcase, use_num, use_spec);
-                OPENSSL_cleanse(generated_password, (size_t)length + 1);
-                free(generated_password);
-                generated_password = NULL;
-                is_password_generated = 0;
+                OPENSSL_cleanse(app->generated_password, (size_t)length + 1);
+                free(app->generated_password);
+                app->generated_password = NULL;
                 return 1;
             }
         } while (random_byte >= 188);
@@ -121,28 +122,23 @@ int generate_password(void)
             continue;
         }
 
-        generated_password[i] = character;
+        app->generated_password[i] = character;
     }
 
-    generated_password[length] = '\0';
-
-    is_password_generated = 1;
+    app->generated_password[length] = '\0';
 
     char *reveal = get_string(
         "\n\tReveal generated password? WARNING: it will be visible in terminal output (y/n): ", 3);
     if (reveal == NULL)
     {
         free_all(4, use_upcase, use_lwcase, use_num, use_spec);
-        OPENSSL_cleanse(generated_password, (size_t)length + 1);
-        free(generated_password);
-        generated_password = NULL;
-        is_password_generated = 0;
+        free_password(app);
         return 1;
     }
 
     if (strcmp(reveal, "y") == 0)
     {
-        printf("\t%s\n", generated_password);
+        printf("\t%s\n", app->generated_password);
     }
 
     free_all(5, use_upcase, use_lwcase, use_num, use_spec, reveal);

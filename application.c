@@ -20,8 +20,12 @@ static void clear_string(char *value)
     }
 }
 
-int login(sqlite3 *db, VaultSession *session)
+int login(Application *app)
 {
+    if (app == NULL || app->db == NULL)
+        return 1;
+
+    VaultSession *session = &app->session;
     char *username = get_string("\tUsername: ", MAX_LENGTH);
     char *master_password;
     VaultRecord record = {0};
@@ -30,7 +34,7 @@ int login(sqlite3 *db, VaultSession *session)
         return 1;
 
     vault_lock(session);
-    int fetch_status = get_user_vault(db, username, &user_id, &record);
+    int fetch_status = get_user_vault(app->db, username, &user_id, &record);
 
     if (fetch_status != 0)
     {
@@ -75,8 +79,11 @@ int login(sqlite3 *db, VaultSession *session)
     return 0;
 }
 
-int register_user(sqlite3 *db)
+int register_user(Application *app)
 {
+    if (app == NULL || app->db == NULL)
+        return 1;
+
     User *user = calloc(1, sizeof(User));
     VaultRecord record = {0};
     VaultSession session = {0};
@@ -126,7 +133,7 @@ int register_user(sqlite3 *db)
     }
 
     clear_string(master_password);
-    int success = save_user(db, user, &record);
+    int success = save_user(app->db, user, &record);
     free_user(user);
     vault_lock(&session);
     OPENSSL_cleanse(&record, sizeof(record));
@@ -134,11 +141,15 @@ int register_user(sqlite3 *db)
     return success;
 }
 
-int add_account_data(sqlite3 *db, const VaultSession *session)
+int add_account_data(Application *app)
 {
+    if (app == NULL || app->db == NULL)
+        return 1;
+
+    const VaultSession *session = &app->session;
     Account *account = calloc(1, sizeof(Account));
 
-    if (account == NULL || session == NULL || !session->unlocked)
+    if (account == NULL || !session->unlocked)
     {
         free(account);
         fprintf(stderr, "\tError: Vault is locked.\n");
@@ -167,7 +178,7 @@ int add_account_data(sqlite3 *db, const VaultSession *session)
 
     if (strcmp(entered_password, "*") == 0)
     {
-        if (is_password_generated == 0)
+        if (app->generated_password == NULL)
         {
             printf("\tError: Password not generated.\n");
 
@@ -178,10 +189,8 @@ int add_account_data(sqlite3 *db, const VaultSession *session)
         }
         else
         {
-            account->password = generated_password;
-            generated_password = NULL;
-
-            is_password_generated = 0;
+            account->password = app->generated_password;
+            app->generated_password = NULL;
         }
 
         clear_string(entered_password);
@@ -193,7 +202,7 @@ int add_account_data(sqlite3 *db, const VaultSession *session)
 
     account->user_id = session->user_id;
 
-    int result = save_account(db, account, session);
+    int result = save_account(app->db, account, session);
     if (result != 0)
         fprintf(stderr, "\tError: Could not save encrypted account.\n");
 
@@ -202,22 +211,28 @@ int add_account_data(sqlite3 *db, const VaultSession *session)
     return result;
 }
 
-int delete_account(sqlite3 *db, const VaultSession *session)
+int delete_account(Application *app)
 {
+    if (app == NULL || app->db == NULL)
+        return 1;
+
     int id;
     if (get_int("Account id: ", &id) != 0)
         return 1;
 
-    return delete_account_by_id(db, id, session);
+    return delete_account_by_id(app->db, id, &app->session);
 }
 
-int edit_account(sqlite3 *db, const VaultSession *session)
+int edit_account(Application *app)
 {
+    if (app == NULL || app->db == NULL)
+        return 1;
+
     int id;
     if (get_int("Account id: ", &id) != 0)
         return 1;
 
-    Account *account = get_account_by_id(db, id, session);
+    Account *account = get_account_by_id(app->db, id, &app->session);
 
     if (account == NULL)
         return 1;
@@ -244,7 +259,7 @@ int edit_account(sqlite3 *db, const VaultSession *session)
 
     if (strcmp(entered_password, "*") == 0)
     {
-        if (is_password_generated == 0)
+        if (app->generated_password == NULL)
         {
             account->password = get_string("Password not generated! Enter another one: ", MAX_LENGTH);
             if (account->password == NULL)
@@ -256,10 +271,8 @@ int edit_account(sqlite3 *db, const VaultSession *session)
         }
         else
         {
-            account->password = generated_password;
-            generated_password = NULL;
-
-            is_password_generated = 0;
+            account->password = app->generated_password;
+            app->generated_password = NULL;
         }
 
         clear_string(entered_password);
@@ -269,18 +282,21 @@ int edit_account(sqlite3 *db, const VaultSession *session)
         account->password = entered_password;
     }
 
-    int result = update_account(db, account, session);
+    int result = update_account(app->db, account, &app->session);
 
     free_account(account);
 
     return result;
 }
 
-int list_all_accounts(sqlite3 *db, const VaultSession *session)
+int list_all_accounts(Application *app)
 {
+    if (app == NULL || app->db == NULL)
+        return 1;
+
     int size;
 
-    Account *user_accounts = get_all_accounts(db, &size, session);
+    Account *user_accounts = get_all_accounts(app->db, &size, &app->session);
 
     if (user_accounts == NULL)
     {

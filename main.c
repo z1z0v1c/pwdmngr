@@ -20,21 +20,20 @@ static int close_database(sqlite3 *db)
 
 int main(void)
 {
-    sqlite3 *db = NULL;
-    VaultSession session = {0};
-    int rc = sqlite3_open("pwdmngr.db", &db);
+    Application app = {0};
+    int rc = sqlite3_open("pwdmngr.db", &app.db);
 
     if (rc)
     {
         fprintf(stderr, "Error opening database: %s\n",
-                db != NULL ? sqlite3_errmsg(db) : sqlite3_errstr(rc));
-        close_database(db);
+                app.db != NULL ? sqlite3_errmsg(app.db) : sqlite3_errstr(rc));
+        close_database(app.db);
         return 1;
     }
 
-    if (initialize_database(db) != 0)
+    if (initialize_database(app.db) != 0)
     {
-        close_database(db);
+        close_database(app.db);
         return 1;
     }
 
@@ -48,23 +47,24 @@ int main(void)
     {
         if (get_int(":", &option) != 0)
         {
-            vault_lock(&session);
-            close_database(db);
-            free_password();
+            vault_lock(&app.session);
+            close_database(app.db);
+            free_password(&app);
             return 1;
         }
 
         switch (option)
         {
         case 1:
-            register_user(db);
+            register_user(&app);
             break;
         case 2:
-            running = login(db, &session);
+            running = login(&app);
             break;
         case 3:
-            vault_lock(&session);
-            return close_database(db) == SQLITE_OK ? 0 : 1;
+            vault_lock(&app.session);
+            free_password(&app);
+            return close_database(app.db) == SQLITE_OK ? 0 : 1;
         default:
             break;
         }
@@ -87,20 +87,19 @@ int main(void)
         switch (option)
         {
         case 1:
-            free_password();
-            generate_password();
+            generate_password(&app);
             break;
         case 2:
-            add_account_data(db, &session);
+            add_account_data(&app);
             break;
         case 3:
-            edit_account(db, &session);
+            edit_account(&app);
             break;
         case 4:
-            delete_account(db, &session);
+            delete_account(&app);
             break;
         case 5:
-            list_all_accounts(db, &session);
+            list_all_accounts(&app);
             break;
         case 6:
             running = 0;
@@ -110,9 +109,9 @@ int main(void)
         }
     }
 
-    int close_status = close_database(db);
-    vault_lock(&session);
-    free_password();
+    int close_status = close_database(app.db);
+    vault_lock(&app.session);
+    free_password(&app);
 
     return input_error || close_status != SQLITE_OK;
 }

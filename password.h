@@ -4,8 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-extern int is_password_generated;
-extern char *generated_password;
+struct Application;
 
 enum
 {
@@ -39,8 +38,8 @@ typedef struct
     unsigned char tag[VAULT_TAG_LENGTH];
 } EncryptedAccount;
 
-int generate_password(void);
-void free_password(void);
+int generate_password(struct Application *app);
+void free_password(struct Application *app);
 int vault_create(const char *master_password, const char *username, VaultRecord *record, VaultSession *session);
 int vault_unlock(const char *master_password, const char *username, const VaultRecord *record, VaultSession *session);
 void vault_lock(VaultSession *session);
