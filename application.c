@@ -41,6 +41,14 @@ int login(sqlite3 *db, VaultSession *session)
     }
 
     master_password = get_password("\tMaster password: ", MAX_LENGTH);
+    if (master_password == NULL)
+    {
+        fprintf(stderr, "\tError: Could not read master password.\n");
+        free(username);
+        OPENSSL_cleanse(&record, sizeof(record));
+        vault_lock(session);
+        return 1;
+    }
     int unlock_status = vault_unlock(master_password, username, &record, session);
     clear_string(master_password);
     OPENSSL_cleanse(&record, sizeof(record));
@@ -77,6 +85,14 @@ int register_user(sqlite3 *db)
     user->last_name = get_string("\tLast name: ", MAX_LENGTH);
     user->username = get_string("\tUsername: ", MAX_LENGTH);
     master_password = get_password("\tMaster password: ", MAX_LENGTH);
+    if (master_password == NULL)
+    {
+        fprintf(stderr, "\tError: Could not read master password.\n");
+        free_user(user);
+        vault_lock(&session);
+        OPENSSL_cleanse(&record, sizeof(record));
+        return 1;
+    }
 
     if (vault_create(master_password, user->username, &record, &session) != 0)
     {

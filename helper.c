@@ -102,8 +102,15 @@ int *get_int(char *message)
 
 char *get_password(char *message, int len)
 {
-    char *password = malloc(len + 1);
-    int i = 0;
+    if (len <= 0)
+        return NULL;
+
+    char *password = malloc((size_t)len + 1);
+    if (password == NULL)
+        return NULL;
+
+    size_t i = 0;
+    int too_long = 0;
 
     printf("%s", message);
     fflush(stdout);
@@ -113,10 +120,16 @@ char *get_password(char *message, int len)
         // Get single character
         char c = get_char();
 
+        if (c == '\0')
+        {
+            OPENSSL_cleanse(password, (size_t)len + 1);
+            free(password);
+            return NULL;
+        }
+
         // Break the loop if the user has pressed enter
         if (c == '\n' || c == '\r')
         {
-            password[i] = 0;
             break;
         }
 
@@ -127,19 +140,33 @@ char *get_password(char *message, int len)
             {
                 printf("\b \b");
                 i--;
+                password[i] = '\0';
             }
         }
-        else // Save the character and mask it with an asterisk
+        else if (i < (size_t)len)
         {
             password[i] = c;
             i++;
             printf("*");
             fflush(stdout);
         }
+        else
+        {
+            too_long = 1;
+        }
     }
 
     printf("%s", "\n");
 
+    if (too_long)
+    {
+        fprintf(stderr, "Password exceeds the maximum length of %d characters.\n", len);
+        OPENSSL_cleanse(password, (size_t)len + 1);
+        free(password);
+        return NULL;
+    }
+
+    password[i] = '\0';
     return password;
 }
 
