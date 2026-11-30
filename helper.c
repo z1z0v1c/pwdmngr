@@ -1,4 +1,3 @@
-#include <openssl/crypto.h>
 #include <ctype.h>
 #include <errno.h>
 #include <limits.h>
@@ -8,6 +7,7 @@
 #include <string.h>
 #include <termios.h>
 #include <unistd.h>
+#include <openssl/crypto.h>
 #include "application.h"
 #include "helper.h"
 
@@ -302,7 +302,9 @@ int print_accounts(Account *user_accounts, int size, int reveal_passwords)
             max_username_width = username_width;
         }
 
-        int password_width = reveal_passwords ? (int)strlen(user_accounts[i].password) : (int)strlen("[hidden]");
+        int password_width = reveal_passwords
+                                 ? (int)strlen(user_accounts[i].password)
+                                 : (int)strlen("[hidden]");
         if (password_width > max_password_width)
         {
             max_password_width = password_width;
@@ -324,7 +326,7 @@ int print_accounts(Account *user_accounts, int size, int reveal_passwords)
         return -1;
     }
 
-    memset(id_dashes, '-', max_id_width);       
+    memset(id_dashes, '-', max_id_width);
     id_dashes[max_id_width] = '\0';
 
     memset(site_dashes, '-', max_site_width);
@@ -337,31 +339,30 @@ int print_accounts(Account *user_accounts, int size, int reveal_passwords)
     password_dashes[max_password_width] = '\0';
 
     // Print the table with dynamically adjusted column widths
-    printf("\n\t+----+-%*s-+-%*s-+-%*s-+-%*s-+", 
-            max_id_width, id_dashes, max_site_width, site_dashes, max_username_width,
-            username_dashes, max_password_width, password_dashes);
+    printf("\n\t+----+-%*s-+-%*s-+-%*s-+-%*s-+",
+           max_id_width, id_dashes, max_site_width, site_dashes, max_username_width,
+           username_dashes, max_password_width, password_dashes);
 
     printf("\n\t| %-2s | %-*s | %-*s | %-*s | %-*s |",
-            "No", max_id_width, "Id", max_site_width, "Site", max_username_width, 
-            "Username", max_password_width, "Password");
+           "No", max_id_width, "Id", max_site_width, "Site", max_username_width,
+           "Username", max_password_width, "Password");
 
     printf("\n\t+----+-%*s-+-%*s-+-%*s-+-%*s-+",
-            max_id_width, id_dashes, max_site_width, site_dashes, max_username_width, 
-            username_dashes, max_password_width, password_dashes);
+           max_id_width, id_dashes, max_site_width, site_dashes, max_username_width,
+           username_dashes, max_password_width, password_dashes);
 
     for (int i = 0; i < size; i++)
     {
         printf("\n\t| %-2d | %-*lld | %-*s | %-*s | %-*s |",
-                i + 1, max_id_width, (long long)user_accounts[i].id,
-                max_site_width, user_accounts[i].site,
-                max_username_width, user_accounts[i].username,
-                max_password_width, reveal_passwords ? user_accounts[i].password : "[hidden]");
-
+               i + 1, max_id_width, (long long)user_accounts[i].id,
+               max_site_width, user_accounts[i].site,
+               max_username_width, user_accounts[i].username,
+               max_password_width, reveal_passwords ? user_accounts[i].password : "[hidden]");
     }
 
     printf("\n\t+----+-%*s-+-%*s-+-%*s-+-%*s-+",
-            max_id_width, id_dashes, max_site_width, site_dashes, max_username_width,
-            username_dashes, max_password_width, password_dashes);
+           max_id_width, id_dashes, max_site_width, site_dashes, max_username_width,
+           username_dashes, max_password_width, password_dashes);
 
     printf("%s", "\n");
 

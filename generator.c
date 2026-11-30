@@ -1,8 +1,8 @@
-#include <openssl/crypto.h>
-#include <openssl/rand.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <openssl/crypto.h>
+#include <openssl/rand.h>
 #include "generator.h"
 
 #define LOWEST '!'

@@ -36,8 +36,10 @@ typedef struct
     unsigned char tag[VAULT_TAG_LENGTH];
 } EncryptedAccount;
 
-int vault_create(const char *master_password, const char *username, VaultRecord *record, VaultSession *session);
-int vault_unlock(const char *master_password, const char *username, const VaultRecord *record, VaultSession *session);
+int vault_create(const char *master_password, const char *username, VaultRecord *record,
+                 VaultSession *session);
+int vault_unlock(const char *master_password, const char *username, const VaultRecord *record,
+                 VaultSession *session);
 void vault_lock(VaultSession *session);
 int encrypt_account(const VaultSession *session, int64_t user_id, int64_t account_id,
                     const char *site, const char *username, const char *password,

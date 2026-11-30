@@ -1,11 +1,11 @@
-#include <openssl/crypto.h>
-#include <openssl/evp.h>
-#include <openssl/rand.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <openssl/crypto.h>
+#include <openssl/evp.h>
+#include <openssl/rand.h>
 #include "password.h"
 
 #define SCRYPT_SALT_LENGTH 16
@@ -148,7 +148,8 @@ static int gcm_decrypt(const unsigned char key[VAULT_KEY_LENGTH],
         EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, VAULT_NONCE_LENGTH, NULL) != 1 ||
         EVP_DecryptInit_ex(ctx, NULL, NULL, key, nonce) != 1 ||
         EVP_DecryptUpdate(ctx, NULL, &output_length, aad, (int)aad_length) != 1 ||
-        EVP_DecryptUpdate(ctx, plaintext, &output_length, ciphertext, (int)ciphertext_length) != 1 ||
+        EVP_DecryptUpdate(ctx, plaintext, &output_length, ciphertext,
+                          (int)ciphertext_length) != 1 ||
         EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, VAULT_TAG_LENGTH, (void *)tag) != 1 ||
         EVP_DecryptFinal_ex(ctx, plaintext + output_length, &final_length) != 1)
         goto cleanup;

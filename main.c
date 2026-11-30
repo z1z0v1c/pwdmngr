@@ -71,7 +71,7 @@ int main(void)
     }
 
     printf("\n1) generate password\n2) add account\n3) edit account\n"
-            "4) delete account\n5) all accounts\n6) quit\n");
+           "4) delete account\n5) all accounts\n6) quit\n");
 
     // Main loop
     running = 1;

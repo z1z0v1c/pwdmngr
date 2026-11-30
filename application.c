@@ -1,8 +1,7 @@
-#include <openssl/crypto.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <sqlite3.h>
 #include <string.h>
+#include <openssl/crypto.h>
 #include "application.h"
 #include "database.h"
 #include "generator.h"
@@ -330,7 +329,8 @@ int edit_account(Application *app)
     {
         if (app->generated_password == NULL)
         {
-            account->password = get_string("Password not generated! Enter another one: ", MAX_LENGTH);
+            account->password =
+                get_string("Password not generated! Enter another one: ", MAX_LENGTH);
             if (account->password == NULL)
             {
                 clear_string(entered_password);

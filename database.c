@@ -1,7 +1,7 @@
-#include <openssl/evp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <openssl/evp.h>
 #include "application.h"
 #include "database.h"
 
@@ -64,7 +64,8 @@ int initialize_database(sqlite3 *db)
     error_message = NULL;
 
     sqlite3_stmt *foreign_keys_stmt = NULL;
-    int foreign_keys_rc = sqlite3_prepare_v2(db, "PRAGMA foreign_keys", -1, &foreign_keys_stmt, NULL);
+    int foreign_keys_rc = sqlite3_prepare_v2(
+        db, "PRAGMA foreign_keys", -1, &foreign_keys_stmt, NULL);
     if (foreign_keys_rc == SQLITE_OK)
         foreign_keys_rc = sqlite3_step(foreign_keys_stmt);
     int foreign_keys_enabled = foreign_keys_rc == SQLITE_ROW &&
@@ -85,11 +86,15 @@ int initialize_database(sqlite3 *db)
         return -1;
     }
 
-    if (statement_has_schema(db, "SELECT kdf_salt, password_verifier, wrapped_dek, wrap_nonce, wrap_tag FROM users LIMIT 0") != 0 ||
-        statement_has_schema(db, "SELECT ciphertext, nonce, auth_tag FROM accounts LIMIT 0") != 0)
+    if (statement_has_schema(
+            db, "SELECT kdf_salt, password_verifier, wrapped_dek, wrap_nonce, wrap_tag "
+                "FROM users LIMIT 0") != 0 ||
+        statement_has_schema(
+            db, "SELECT ciphertext, nonce, auth_tag FROM accounts LIMIT 0") != 0)
     {
         fprintf(stderr,
-                "Database schema is incompatible with encrypted storage; automatic migration is not supported.\n"
+                "Database schema is incompatible with encrypted storage; automatic migration "
+                "is not supported.\n"
                 "Use a fresh database only if the existing data is disposable.\n");
         return -1;
     }
@@ -180,7 +185,8 @@ Account *get_account_by_id(sqlite3 *db, int64_t id, int64_t user_id, const Vault
     }
 
     if (sqlite3_prepare_v2(db,
-            "SELECT id, user_id, ciphertext, nonce, auth_tag FROM accounts WHERE id = ? AND user_id = ?",
+            "SELECT id, user_id, ciphertext, nonce, auth_tag FROM accounts "
+            "WHERE id = ? AND user_id = ?",
             -1, &stmt, NULL) != SQLITE_OK)
     {
         fprintf(stderr, "Failed to prepare account lookup: %s\n", sqlite3_errmsg(db));
@@ -238,7 +244,8 @@ Account *get_all_accounts(sqlite3 *db, int *size, int64_t user_id, const VaultSe
     if (db == NULL || session == NULL || !session->unlocked || user_id != session->user_id)
         return NULL;
     if (sqlite3_prepare_v2(db,
-            "SELECT id, user_id, ciphertext, nonce, auth_tag FROM accounts WHERE user_id = ? ORDER BY id",
+            "SELECT id, user_id, ciphertext, nonce, auth_tag FROM accounts "
+            "WHERE user_id = ? ORDER BY id",
             -1, &stmt, NULL) != SQLITE_OK)
     {
         fprintf(stderr, "Failed to prepare account listing: %s\n", sqlite3_errmsg(db));
@@ -402,10 +409,12 @@ int save_user(sqlite3 *db, const User *user, const VaultRecord *record)
     rc = sqlite3_bind_blob(stmt, 5, record->verifier, sizeof(record->verifier), SQLITE_TRANSIENT);
     if (rc != SQLITE_OK)
         goto bind_error;
-    rc = sqlite3_bind_blob(stmt, 6, record->wrapped_key, sizeof(record->wrapped_key), SQLITE_TRANSIENT);
+    rc = sqlite3_bind_blob(stmt, 6, record->wrapped_key,
+                           sizeof(record->wrapped_key), SQLITE_TRANSIENT);
     if (rc != SQLITE_OK)
         goto bind_error;
-    rc = sqlite3_bind_blob(stmt, 7, record->wrap_nonce, sizeof(record->wrap_nonce), SQLITE_TRANSIENT);
+    rc = sqlite3_bind_blob(stmt, 7, record->wrap_nonce,
+                           sizeof(record->wrap_nonce), SQLITE_TRANSIENT);
     if (rc != SQLITE_OK)
         goto bind_error;
     rc = sqlite3_bind_blob(stmt, 8, record->wrap_tag, sizeof(record->wrap_tag), SQLITE_TRANSIENT);
@@ -457,7 +466,8 @@ int save_account(sqlite3 *db, Account *account, int64_t user_id, const VaultSess
     error_message = NULL;
 
     if (sqlite3_prepare_v2(db,
-            "INSERT INTO accounts (user_id, ciphertext, nonce, auth_tag) VALUES (?, X'', zeroblob(12), zeroblob(16))",
+            "INSERT INTO accounts (user_id, ciphertext, nonce, auth_tag) "
+            "VALUES (?, X'', zeroblob(12), zeroblob(16))",
             -1, &stmt, NULL) != SQLITE_OK)
     {
         fprintf(stderr, "Failed to prepare account insert: %s\n", sqlite3_errmsg(db));
@@ -489,7 +499,8 @@ int save_account(sqlite3 *db, Account *account, int64_t user_id, const VaultSess
     }
 
     if (sqlite3_prepare_v2(db,
-            "UPDATE accounts SET ciphertext = ?, nonce = ?, auth_tag = ? WHERE id = ? AND user_id = ?",
+            "UPDATE accounts SET ciphertext = ?, nonce = ?, auth_tag = ? "
+            "WHERE id = ? AND user_id = ?",
             -1, &stmt, NULL) != SQLITE_OK)
     {
         fprintf(stderr, "Failed to prepare encrypted account update: %s\n", sqlite3_errmsg(db));
@@ -554,7 +565,8 @@ cleanup:
     return status;
 }
 
-int update_account(sqlite3 *db, const Account *account, int64_t user_id, const VaultSession *session)
+int update_account(sqlite3 *db, const Account *account, int64_t user_id,
+                   const VaultSession *session)
 {
     sqlite3_stmt *stmt = NULL;
     EncryptedAccount encrypted = {0};
@@ -570,7 +582,8 @@ int update_account(sqlite3 *db, const Account *account, int64_t user_id, const V
     }
 
     if (sqlite3_prepare_v2(db,
-            "UPDATE accounts SET ciphertext = ?, nonce = ?, auth_tag = ? WHERE id = ? AND user_id = ?",
+            "UPDATE accounts SET ciphertext = ?, nonce = ?, auth_tag = ? "
+            "WHERE id = ? AND user_id = ?",
             -1, &stmt, NULL) != SQLITE_OK)
     {
         fprintf(stderr, "Failed to prepare encrypted account update: %s\n", sqlite3_errmsg(db));
