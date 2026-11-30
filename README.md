@@ -32,6 +32,7 @@ The application includes the following files:
 |--------------|--------------|-------------|
 | main.c       | -            | Main program entry point, handles database connection and option selection |
 | application.c | application.h | Functions for handling user-selected options |
+| generator.c | generator.h | Secure password generation |
 | database.c   | database.h   | Database manipulation functions |
 | helper.c     | helper.h     | Utility functions for user input, memory management, and password hashing |
 | user.c       | user.h       | User information data structure and operations |

@@ -4,6 +4,7 @@
 #include <string.h>
 #include "application.h"
 #include "database.h"
+#include "generator.h"
 #include "helper.h"
 
 int main(void)
