@@ -8,7 +8,7 @@ endif
 
 INCLUDE_VALGRIND ?= 0
 
-SOURCES = main.c database.c helper.c application.c account.c user.c generator.c
+SOURCES = main.c database.c helper.c application.c account.c user.c password.c
 
 .PHONY: all install clean valgrind
 
@@ -26,7 +26,7 @@ install:
 	esac; \
 	if [ ! -f pwdmngr.db ]; then sqlite3 pwdmngr.db < database.sql; fi
 
-pwdmngr: $(SOURCES) database.h application.h generator.h helper.h account.h user.h
+pwdmngr: $(SOURCES) database.h application.h password.h helper.h account.h user.h
 	$(CC) $(CFLAGS) $(SOURCES) -o $@ $(LDFLAGS) $(LDLIBS)
 
 valgrind: pwdmngr

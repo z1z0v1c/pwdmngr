@@ -4,8 +4,8 @@
 #include <string.h>
 #include "application.h"
 #include "database.h"
-#include "generator.h"
 #include "helper.h"
+#include "password.h"
 
 #define MAX_LENGTH 30
 

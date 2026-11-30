@@ -42,7 +42,7 @@ Account *get_account_by_id(sqlite3 *db, int id)
 
     if (rc != SQLITE_OK)
     {
-        fprintf(stderr, "Failed to execute statement: %s\n", sqlite3_errmsg(db));
+        fprintf(stderr, "\tERROR: Failed to execute statement: %s\n", sqlite3_errmsg(db));
 
         free(account);
 
@@ -97,7 +97,7 @@ Account *get_all_accounts(sqlite3 *db, int user_id, int *size)
     rc = sqlite3_prepare_v2(db, "SELECT * FROM accounts WHERE user_id = ?", -1, &res, 0);
     if (rc != SQLITE_OK)
     {
-        fprintf(stderr, "Failed to execute statement: %s\n", sqlite3_errmsg(db));
+        fprintf(stderr, "\tERROR: Failed to execute statement: %s\n", sqlite3_errmsg(db));
         free(accounts);
         return NULL;
     }
@@ -180,7 +180,7 @@ int get_users_password(sqlite3 *db, const char *username, unsigned char **passwo
 
     if (rc != SQLITE_OK)
     {
-        fprintf(stderr, "Failed to execute statement: %s\n", sqlite3_errmsg(db));
+        fprintf(stderr, "\tERROR: Failed to execute statement: %s\n", sqlite3_errmsg(db));
         sqlite3_finalize(res);
         return -1;
     }
@@ -188,7 +188,7 @@ int get_users_password(sqlite3 *db, const char *username, unsigned char **passwo
     rc = sqlite3_bind_text(res, 1, username, -1, NULL);
     if (rc != SQLITE_OK)
     {
-        fprintf(stderr, "Failed to bind username: %s\n", sqlite3_errmsg(db));
+        fprintf(stderr, "\tERROR: Failed to bind username: %s\n", sqlite3_errmsg(db));
         sqlite3_finalize(res);
         return -1;
     }
@@ -201,7 +201,7 @@ int get_users_password(sqlite3 *db, const char *username, unsigned char **passwo
     }
     if (rc != SQLITE_ROW)
     {
-        fprintf(stderr, "Failed to read stored password: %s\n", sqlite3_errmsg(db));
+        fprintf(stderr, "\tERROR: Failed to read stored password: %s\n", sqlite3_errmsg(db));
         sqlite3_finalize(res);
         return -1;
     }
@@ -237,7 +237,7 @@ int get_users_id(sqlite3 *db, char *username)
 
     if (rc != SQLITE_OK)
     {
-        fprintf(stderr, "Failed to execute statement: %s\n", sqlite3_errmsg(db));
+        fprintf(stderr, "\tERROR: Failed to execute statement: %s\n", sqlite3_errmsg(db));
 
         sqlite3_finalize(res);
 
@@ -299,7 +299,7 @@ int save_user(sqlite3 *db, User *user)
 
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK)
     {
-        fprintf(stderr, "Failed to execute statement: %s\n", sqlite3_errmsg(db));
+        fprintf(stderr, "\tERROR: Failed to execute statement: %s\n", sqlite3_errmsg(db));
 
         sqlite3_finalize(stmt);
 
@@ -322,7 +322,7 @@ int save_user(sqlite3 *db, User *user)
         }
         else
         {
-            printf("\n\t\t%s\n", "Something went wrong.");
+            printf("\tERROR: Something went wrong.\n");
         }
 
         sqlite3_finalize(stmt);

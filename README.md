@@ -34,7 +34,7 @@ The application includes the following files:
 |--------------|--------------|-------------|
 | main.c       | -            | Main program entry point, handles database connection and option selection |
 | application.c | application.h | Functions for handling user-selected options |
-| generator.c | generator.h | Secure password generation |
+| password.c | password.h | Secure password generation and master-password hashing |
 | database.c   | database.h   | Database manipulation functions |
 | helper.c     | helper.h     | Utility functions for user input, memory management, and password hashing |
 | user.c       | user.h       | User information data structure and operations |
@@ -70,7 +70,7 @@ Additional files:
 
    The optional flag also accepts `true` or `yes`.
 
-   Setup initializes `pwdmngr.db` from `database.sql` when the database does not already exist.
+   The application initializes the `users` and `accounts` tables on startup, including when `pwdmngr.db` is a new or empty file.
 
 2. Build and run the application:
 
