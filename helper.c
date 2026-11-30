@@ -92,8 +92,6 @@ int *get_int(char *message)
 
         free(num);
 
-        printf("\n\t\tNot a number. Please try again.\n");
-
         int c;
         while ((c = getchar()) != '\n' && c != EOF)
             ;

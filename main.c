@@ -17,7 +17,7 @@ int main(void)
         return 1;
     }
 
-    printf("\nCHOOSE OPTIONS BY SPECIFYING A NUMBER\n");
+    printf("1) register\n2) login\n3) quit\n");
 
     int running = 1;
     int *option = NULL;
@@ -25,16 +25,12 @@ int main(void)
     // Login loop
     while (running)
     {
-        printf("\n1. Register \n");
-        printf("2. Login \n");
-        printf("3. Exit \n");
-
         if (option != NULL)
         {
             free(option);
         }
 
-        option = get_int("\nChoose an option: "); 
+        option = get_int(":"); 
 
         switch (*option)
         {
@@ -49,29 +45,23 @@ int main(void)
             free(option);
             return 0;
         default:
-            printf("\n\tInvalid option\n");
             break;
         }
     }
 
-    running = 1;
+    printf("\n1) generate password\n2) add account\n3) edit account\n"
+            "4) delete account\n5) all accounts\n6) quit\n");
 
     // Main loop
+    running = 1;
     while (running)
     {
-        printf("\n1. Generate password \n");
-        printf("2. Add account\n");
-        printf("3. Edit account\n");
-        printf("4. Delete account\n");
-        printf("5. List all accounts\n");
-        printf("6. Exit\n");
-
         if (option != NULL)
         {
             free(option);
         }
 
-        option = get_int("\nChoose an option: "); 
+        option = get_int(":"); 
 
         switch (*option)
         {
@@ -95,7 +85,6 @@ int main(void)
             running = 0;
             break;
         default:
-            printf("\n\tInvalid option\n");
             break;
         }
     }

@@ -6,8 +6,8 @@
 # Makefile
 !Makefile
 
-# Text files
-*.txt
+# Log files
+*.log*
 
 # Object files
 *.o

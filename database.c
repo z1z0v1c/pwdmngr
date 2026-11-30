@@ -263,8 +263,6 @@ int save_account(sqlite3 *db, Account *account)
         return 1;
     }
 
-    printf("\n\t\tAccount saved successfully!\n");
-
     sqlite3_free(insert_stmt);
 
     return 0;
@@ -308,8 +306,6 @@ int save_user(sqlite3 *db, User *user)
 
         return 1;
     }
-
-    printf("\n\t\tRegistered successfully!\n");
 
     sqlite3_finalize(stmt);
 

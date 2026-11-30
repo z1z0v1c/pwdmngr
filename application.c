@@ -37,24 +37,24 @@ void free_password(void)
 
 int generate_password(void)
 {
-    char *include_uppercase = get_string("\n\tDo you want to include uppercase letters? (y/n): ", 3);
-    char *include_lowercase = get_string("\tDo you want to include lowercase letters? (y/n): ", 3);
-    char *numbers = get_string("\tDo you want to include numbers? (y/n): ", 3);
-    char *special_chars = get_string("\tDo you want to include special characters? (y/n): ", 3);
+    char *use_upcase = get_string("\tInclude uppercase letters? (y/n): ", 3);
+    char *use_lwcase = get_string("\tInclude lowercase letters? (y/n): ", 3);
+    char *use_num = get_string("\tInclude numbers? (y/n): ", 3);
+    char *use_spec = get_string("\tInclude special characters? (y/n): ", 3);
 
-    if (strcmp(include_uppercase, "n") == 0 &&
-        strcmp(include_lowercase, "n") == 0 &&
-        strcmp(numbers, "n") == 0 &&
-        strcmp(special_chars, "n") == 0)
+    if (strcmp(use_upcase, "n") == 0 &&
+        strcmp(use_lwcase, "n") == 0 &&
+        strcmp(use_num, "n") == 0 &&
+        strcmp(use_spec, "n") == 0)
     {
-        printf("\n\t\tPassword not generated! At least one character type has to be included!\n");
+        printf("\tError: At least one character type has to be included.\n");
 
-        free_all(4, include_uppercase, include_lowercase, numbers, special_chars);
+        free_all(4, use_upcase, use_lwcase, use_num, use_spec);
 
         return 1;
     }
 
-    int *length = get_int("\n\tSpecify length: ");
+    int *length = get_int("\tSpecify length: ");
 
     generated_password = malloc(sizeof(char) * *length + 1);
     memset(generated_password, 0, *length + 1);
@@ -69,7 +69,7 @@ int generate_password(void)
             if (secure_random_byte(&random_byte) != 0)
             {
                 fprintf(stderr, "Secure random number generation failed\n");
-                free_all(5, length, include_uppercase, include_lowercase, numbers, special_chars);
+                free_all(5, length, use_upcase, use_lwcase, use_num, use_spec);
                 free(generated_password);
                 generated_password = NULL;
                 return 1;
@@ -79,28 +79,28 @@ int generate_password(void)
         char character = (char)(random_byte % (HIGHEST - LOWEST + 1) + LOWEST);
 
         // Escape uppercase letters
-        if (strcmp(include_uppercase, "n") == 0 && (character >= 'A' && character <= 'Z'))
+        if (strcmp(use_upcase, "n") == 0 && (character >= 'A' && character <= 'Z'))
         {
             i--;
             continue;
         }
 
         // Escape lowercase letters
-        if (strcmp(include_lowercase, "n") == 0 && (character >= 'a' && character <= 'z'))
+        if (strcmp(use_lwcase, "n") == 0 && (character >= 'a' && character <= 'z'))
         {
             i--;
             continue;
         }
 
         // Escape numbers
-        if (strcmp(numbers, "n") == 0 && (character >= '0' && character <= '9'))
+        if (strcmp(use_num, "n") == 0 && (character >= '0' && character <= '9'))
         {
             i--;
             continue;
         }
 
         // Escape special characters
-        if (strcmp(special_chars, "n") == 0 &&
+        if (strcmp(use_spec, "n") == 0 &&
             ((character <= '/' || character >= '{') ||
              (character >= ':' && character <= '@') ||
              (character >= '[' && character <= '`')))
@@ -116,18 +116,87 @@ int generate_password(void)
 
     is_password_generated = 1;
 
-    printf("\n\t\tGenerated password: %s\n", generated_password);
+    printf("\n\t%s\n", generated_password);
 
-    free_all(5, length, include_uppercase, include_lowercase, numbers, special_chars);
+    free_all(5, length, use_upcase, use_lwcase, use_num, use_spec);
 
     return 0;
+}
+
+int login(sqlite3 *db)
+{
+    char *username = get_string("\tUsername: ", MAX_LENGTH);
+    unsigned char *password_from_db = get_users_password(db, username);
+
+    if (password_from_db == NULL)
+    {
+        printf("\tError: Invalid username. Authentication failed.\n");
+
+        free_all(2, username, password_from_db);
+
+        return 1;
+    }
+
+    char *master_password = get_password("\tMaster password: ", MAX_LENGTH);
+
+    unsigned char *hash = malloc(EVP_MAX_MD_SIZE);
+    unsigned int length = 0;
+
+    hash_password(master_password, hash, &length);
+
+    // Compare passwords
+    if (memcmp(password_from_db, hash, strlen((char *)password_from_db)) != 0)
+    {
+        printf("\tError: Invalid password. Authentication failed.\n");
+
+        free_all(4, username, master_password, password_from_db, hash);
+
+        return 1;
+    }
+
+    const int user_id = get_users_id(db, username);
+
+    // Convert user_id to a string
+    char user[3];
+    sprintf(user, "%d", user_id);
+
+    // Track session
+    setenv("SESSION_ID", user, 1);
+
+    free_all(4, username, master_password, password_from_db, hash);
+
+    return 0;
+}
+
+int register_user(sqlite3 *db)
+{
+    User *user = (User *)malloc(sizeof(User));
+
+    user->first_name = get_string("\tFirst name: ", MAX_LENGTH);
+    user->last_name = get_string("\tLast name: ", MAX_LENGTH);
+    user->username = get_string("\tUsername: ", MAX_LENGTH);
+    char *master_password = get_password("\tMaster password: ", MAX_LENGTH);
+
+    unsigned char *hash = calloc(EVP_MAX_MD_SIZE + 1, sizeof(char));
+    unsigned int length = 0;
+
+    hash_password(master_password, hash, &length);
+
+    user->password = hash;
+
+    int success = save_user(db, user);
+
+    free(master_password);
+    free_user(user);
+
+    return success;
 }
 
 int add_account_data(sqlite3 *db)
 {
     Account *account = (Account *)malloc(sizeof(Account));
 
-    account->site = get_string("\n\tSite: ", MAX_LENGTH);
+    account->site = get_string("\tSite: ", MAX_LENGTH);
     account->username = get_string("\tUsername: ", MAX_LENGTH);
 
     char *entered_password = get_string("\tPassword (enter * to use generated one): ", MAX_LENGTH);
@@ -136,7 +205,7 @@ int add_account_data(sqlite3 *db)
     {
         if (is_password_generated == 0)
         {
-            printf("\n\t\tPassword not generated! Account not saved!\n");
+            printf("\tError: Password not generated.\n");
 
             // Password not assigned, can't use free_account
             free_all(4, account->site, account->username, account, entered_password);
@@ -170,7 +239,7 @@ int add_account_data(sqlite3 *db)
 
 int delete_account(sqlite3 *db)
 {
-    int *id = get_int("\n\tAccount id: ");
+    int *id = get_int("Account id: ");
 
     delete_account_by_id(db, *id);
 
@@ -181,7 +250,7 @@ int delete_account(sqlite3 *db)
 
 int edit_account(sqlite3 *db)
 {
-    int *id = get_int("\n\tAccount id: ");
+    int *id = get_int("Account id: ");
 
     Account *account = get_account_by_id(db, *id);
 
@@ -202,7 +271,7 @@ int edit_account(sqlite3 *db)
     {
         if (is_password_generated == 0)
         {
-            account->password = get_string("\tPassword not generated! Enter another one: ", MAX_LENGTH);
+            account->password = get_string("Password not generated! Enter another one: ", MAX_LENGTH);
         }
         else
         {
@@ -245,75 +314,4 @@ int list_all_accounts(sqlite3 *db)
     free(user_accounts);
 
     return 0;
-}
-
-int login(sqlite3 *db)
-{
-    char *username = get_string("\n\tUsername: ", MAX_LENGTH);
-    char *master_password = get_password("\tMaster password: ", MAX_LENGTH);
-
-    unsigned char *password_from_db = get_users_password(db, username);
-
-    if (password_from_db == NULL)
-    {
-        printf("\n\t\tIncorrect username!\n");
-
-        free_all(3, username, master_password, password_from_db);
-
-        return 1;
-    }
-
-    unsigned char *hash = malloc(EVP_MAX_MD_SIZE);
-    unsigned int length = 0;
-
-    hash_password(master_password, hash, &length);
-
-    // Compare passwords
-    if (memcmp(password_from_db, hash, strlen((char *)password_from_db)) != 0)
-    {
-        printf("\n\t\tIncorrect master password!\n");
-
-        free_all(4, username, master_password, password_from_db, hash);
-
-        return 1;
-    }
-
-    const int user_id = get_users_id(db, username);
-
-    // Convert user_id to a string
-    char user[3];
-    sprintf(user, "%d", user_id);
-
-    // Track session
-    setenv("SESSION_ID", user, 1);
-
-    printf("\n\t\tLogin successfull!\n");
-
-    free_all(4, username, master_password, password_from_db, hash);
-
-    return 0;
-}
-
-int register_user(sqlite3 *db)
-{
-    User *user = (User *)malloc(sizeof(User));
-
-    user->first_name = get_string("\n\tFirst name: ", MAX_LENGTH);
-    user->last_name = get_string("\tLast name: ", MAX_LENGTH);
-    user->username = get_string("\tUsername: ", MAX_LENGTH);
-    char *master_password = get_password("\tMaster password: ", MAX_LENGTH);
-
-    unsigned char *hash = calloc(EVP_MAX_MD_SIZE + 1, sizeof(char));
-    unsigned int length = 0;
-
-    hash_password(master_password, hash, &length);
-
-    user->password = hash;
-
-    int success = save_user(db, user);
-
-    free(master_password);
-    free_user(user);
-
-    return success;
 }
