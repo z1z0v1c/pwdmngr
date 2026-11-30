@@ -13,6 +13,7 @@ A simple password management tool written in **C** that uses **SQLite** for data
 ## Features
 
 - User registration and login system with credential validation
+- Master passwords are stored as salted scrypt hashes
 - Password generation with customizable options:
   - Configurable password length
   - Character type selection

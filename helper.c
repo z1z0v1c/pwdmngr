@@ -1,4 +1,7 @@
 #include <openssl/evp.h>
+#include <openssl/crypto.h>
+#include <openssl/rand.h>
+#include <openssl/sha.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -154,38 +157,146 @@ char *get_string(char *message, int len)
     return str;
 }
 
-void hash_password(const char *password, unsigned char *hash, unsigned int *length)
+#define SCRYPT_SALT_LENGTH 16
+#define SCRYPT_KEY_LENGTH 32
+#define SCRYPT_RECORD_LENGTH 101
+#define SCRYPT_N 32768
+#define SCRYPT_R 8
+#define SCRYPT_P 1
+#define SCRYPT_MAX_MEMORY (64 * 1024 * 1024)
+
+static int secure_random_bytes(unsigned char *bytes, int length)
 {
-    // Create a new EVP_MD_CTX object
-    EVP_MD_CTX *mdctx = EVP_MD_CTX_new();
-    if (mdctx == NULL)
+    if (RAND_priv_bytes(bytes, length) == 1)
+        return 0;
+
+    if (RAND_bytes(bytes, length) == 1)
+        return 0;
+
+    return -1;
+}
+
+static void encode_hex(const unsigned char *input, size_t length, char *output)
+{
+    static const char digits[] = "0123456789abcdef";
+
+    for (size_t i = 0; i < length; i++)
     {
-        printf("%s\n", "mdctx == NULL");
+        output[i * 2] = digits[input[i] >> 4];
+        output[i * 2 + 1] = digits[input[i] & 0x0f];
+    }
+}
+
+static int decode_hex(const char *input, size_t length, unsigned char *output)
+{
+    for (size_t i = 0; i < length; i++)
+    {
+        unsigned char high = input[i * 2];
+        unsigned char low = input[i * 2 + 1];
+        int high_value = high >= '0' && high <= '9' ? high - '0' :
+                         high >= 'a' && high <= 'f' ? high - 'a' + 10 : -1;
+        int low_value = low >= '0' && low <= '9' ? low - '0' :
+                        low >= 'a' && low <= 'f' ? low - 'a' + 10 : -1;
+
+        if (high_value < 0 || low_value < 0)
+            return -1;
+
+        output[i] = (unsigned char)((high_value << 4) | low_value);
     }
 
-    // Set the hashing algorithm
-    const EVP_MD *md = EVP_sha256();
+    return 0;
+}
 
-    // Initialize the hash context
-    if (1 != EVP_DigestInit_ex(mdctx, md, NULL))
+static int derive_scrypt_key(const char *password, const unsigned char *salt, unsigned char *key)
+{
+    return EVP_PBE_scrypt(password, strlen(password), salt, SCRYPT_SALT_LENGTH,
+                          SCRYPT_N, SCRYPT_R, SCRYPT_P, SCRYPT_MAX_MEMORY,
+                          key, SCRYPT_KEY_LENGTH) == 1 ? 0 : -1;
+}
+
+int hash_password(const char *password, unsigned char **hash, size_t *length)
+{
+    unsigned char salt[SCRYPT_SALT_LENGTH];
+    unsigned char key[SCRYPT_KEY_LENGTH];
+    char *record;
+
+    if (password == NULL || hash == NULL || length == NULL)
+        return -1;
+
+    *hash = NULL;
+    *length = 0;
+
+    if (secure_random_bytes(salt, sizeof(salt)) != 0 ||
+        derive_scrypt_key(password, salt, key) != 0)
     {
-        printf("%s\n", "EVP_DigestInit_ex error");
+        OPENSSL_cleanse(key, sizeof(key));
+        return -1;
     }
 
-    // Add the password string to the hash context
-    if (1 != EVP_DigestUpdate(mdctx, password, strlen(password)))
+    record = malloc(SCRYPT_RECORD_LENGTH + 1);
+    if (record == NULL)
     {
-        printf("%s\n", "EVP_DigestUpdate error");
+        OPENSSL_cleanse(key, sizeof(key));
+        return -1;
     }
 
-    // Compute hash and store it in the "hash" buffer
-    if (1 != EVP_DigestFinal_ex(mdctx, hash, length))
+    memcpy(record, "SC1$", 4);
+    encode_hex(salt, sizeof(salt), record + 4);
+    record[36] = '$';
+    encode_hex(key, sizeof(key), record + 37);
+    record[SCRYPT_RECORD_LENGTH] = '\0';
+
+    OPENSSL_cleanse(key, sizeof(key));
+    *hash = (unsigned char *)record;
+    *length = SCRYPT_RECORD_LENGTH;
+    return 0;
+}
+
+int verify_password(const char *password, const unsigned char *hash, size_t length, int *needs_rehash)
+{
+    unsigned char salt[SCRYPT_SALT_LENGTH];
+    unsigned char expected_key[SCRYPT_KEY_LENGTH];
+    unsigned char actual_key[SCRYPT_KEY_LENGTH];
+    unsigned char legacy_hash[EVP_MAX_MD_SIZE];
+    unsigned int legacy_hash_length = 0;
+
+    if (password == NULL || hash == NULL || needs_rehash == NULL)
+        return -1;
+
+    *needs_rehash = 0;
+
+    if (length == SHA256_DIGEST_LENGTH)
     {
-        printf("%s\n", "EVP_DigestFinal_ex error");
+        if (EVP_Digest(password, strlen(password), legacy_hash, &legacy_hash_length,
+                       EVP_sha256(), NULL) != 1)
+            return -1;
+
+        if (legacy_hash_length == SHA256_DIGEST_LENGTH &&
+            CRYPTO_memcmp(hash, legacy_hash, SHA256_DIGEST_LENGTH) == 0)
+        {
+            *needs_rehash = 1;
+            OPENSSL_cleanse(legacy_hash, sizeof(legacy_hash));
+            return 1;
+        }
+
+        OPENSSL_cleanse(legacy_hash, sizeof(legacy_hash));
+        return 0;
     }
 
-    // Free memory
-    EVP_MD_CTX_free(mdctx);
+    if (length != SCRYPT_RECORD_LENGTH || memcmp(hash, "SC1$", 4) != 0 ||
+        hash[36] != '$' ||
+        decode_hex((const char *)hash + 4, SCRYPT_SALT_LENGTH, salt) != 0 ||
+        decode_hex((const char *)hash + 37, SCRYPT_KEY_LENGTH, expected_key) != 0)
+        return 0;
+
+    if (derive_scrypt_key(password, salt, actual_key) != 0)
+        return -1;
+
+    int matches = CRYPTO_memcmp(expected_key, actual_key, sizeof(actual_key)) == 0;
+    OPENSSL_cleanse(actual_key, sizeof(actual_key));
+    OPENSSL_cleanse(expected_key, sizeof(expected_key));
+
+    return matches;
 }
 
 void print_accounts(Account *user_accounts, int size)

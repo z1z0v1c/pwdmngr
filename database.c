@@ -168,42 +168,65 @@ Account *get_all_accounts(sqlite3 *db, int user_id, int *size)
     return accounts;
 }
 
-unsigned char *get_users_password(sqlite3 *db, char *username)
+int get_users_password(sqlite3 *db, const char *username, unsigned char **password, size_t *password_length)
 {
-    // Construct the SELECT query
-    sqlite3_stmt *res;
+    sqlite3_stmt *res = NULL;
+    const void *stored_password;
+    int stored_password_length;
     int rc = sqlite3_prepare_v2(db, "SELECT password FROM users WHERE username = ?", -1, &res, 0);
+
+    *password = NULL;
+    *password_length = 0;
 
     if (rc != SQLITE_OK)
     {
         fprintf(stderr, "Failed to execute statement: %s\n", sqlite3_errmsg(db));
-
         sqlite3_finalize(res);
-
-        return NULL;
+        return -1;
     }
 
-    // Bind parameter
-    sqlite3_bind_text(res, 1, username, -1, NULL);
+    rc = sqlite3_bind_text(res, 1, username, -1, NULL);
+    if (rc != SQLITE_OK)
+    {
+        fprintf(stderr, "Failed to bind username: %s\n", sqlite3_errmsg(db));
+        sqlite3_finalize(res);
+        return -1;
+    }
 
-    if (sqlite3_step(res) != SQLITE_ROW)
+    rc = sqlite3_step(res);
+    if (rc == SQLITE_DONE)
     {
         sqlite3_finalize(res);
-
-        return NULL;
+        return 1;
+    }
+    if (rc != SQLITE_ROW)
+    {
+        fprintf(stderr, "Failed to read stored password: %s\n", sqlite3_errmsg(db));
+        sqlite3_finalize(res);
+        return -1;
     }
 
-    // Get the password from the result
-    unsigned char *password = (unsigned char *)sqlite3_column_text(res, 0);
-    int password_length = strlen((char *)password);
+    stored_password = sqlite3_column_blob(res, 0);
+    stored_password_length = sqlite3_column_bytes(res, 0);
+    if (stored_password == NULL || stored_password_length <= 0)
+    {
+        sqlite3_finalize(res);
+        return -1;
+    }
 
-    unsigned char *final_password = (unsigned char *)malloc(password_length + 1);
-    memcpy(final_password, password, password_length);
-    final_password[password_length] = '\0';
+    *password = malloc((size_t)stored_password_length);
+    if (*password == NULL)
+    {
+        sqlite3_finalize(res);
+        return -1;
+    }
+
+    memcpy(*password, stored_password, (size_t)stored_password_length);
+    *password_length = (size_t)stored_password_length;
 
     sqlite3_finalize(res);
 
-    return final_password;
+    return 0;
 }
 
 int get_users_id(sqlite3 *db, char *username)
@@ -271,7 +294,7 @@ int save_account(sqlite3 *db, Account *account)
 int save_user(sqlite3 *db, User *user)
 {
     // Construct the INSERT statement
-    sqlite3_stmt *stmt;
+    sqlite3_stmt *stmt = NULL;
     const char *sql = "INSERT INTO users (first_name, last_name, username, password) VALUES (?, ?, ?, ?)";
 
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK)
@@ -309,6 +332,38 @@ int save_user(sqlite3 *db, User *user)
 
     sqlite3_finalize(stmt);
 
+    return 0;
+}
+
+int update_user_password(sqlite3 *db, const char *username, const unsigned char *password, size_t password_length)
+{
+    sqlite3_stmt *stmt = NULL;
+    const char *sql = "UPDATE users SET password = ? WHERE username = ?";
+
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK)
+    {
+        fprintf(stderr, "Failed to prepare password update: %s\n", sqlite3_errmsg(db));
+        sqlite3_finalize(stmt);
+        return -1;
+    }
+
+    if (sqlite3_bind_blob(stmt, 1, password, (int)password_length, SQLITE_STATIC) != SQLITE_OK ||
+        sqlite3_bind_text(stmt, 2, username, -1, SQLITE_STATIC) != SQLITE_OK)
+    {
+        fprintf(stderr, "Failed to bind password update: %s\n", sqlite3_errmsg(db));
+        sqlite3_finalize(stmt);
+        return -1;
+    }
+
+    int rc = sqlite3_step(stmt);
+    if (rc != SQLITE_DONE)
+    {
+        fprintf(stderr, "Failed to update stored password: %s\n", sqlite3_errmsg(db));
+        sqlite3_finalize(stmt);
+        return -1;
+    }
+
+    sqlite3_finalize(stmt);
     return 0;
 }
 

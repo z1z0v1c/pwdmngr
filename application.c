@@ -1,4 +1,3 @@
-#include <openssl/evp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sqlite3.h>
@@ -13,32 +12,57 @@
 int login(sqlite3 *db)
 {
     char *username = get_string("\tUsername: ", MAX_LENGTH);
-    unsigned char *password_from_db = get_users_password(db, username);
+    unsigned char *password_from_db = NULL;
+    size_t password_length = 0;
+    int fetch_status = get_users_password(db, username, &password_from_db, &password_length);
 
-    if (password_from_db == NULL)
+    if (fetch_status != 0)
     {
-        printf("\tError: Invalid username. Authentication failed.\n");
-
-        free_all(2, username, password_from_db);
-
+        if (fetch_status == 1)
+            printf("\tError: Invalid username. Authentication failed.\n");
+        else
+            fprintf(stderr, "\tError: Could not retrieve stored password.\n");
+        free(username);
         return 1;
     }
 
     char *master_password = get_password("\tMaster password: ", MAX_LENGTH);
+    int needs_rehash = 0;
+    int password_matches = verify_password(master_password, password_from_db, password_length, &needs_rehash);
 
-    unsigned char *hash = malloc(EVP_MAX_MD_SIZE);
-    unsigned int length = 0;
-
-    hash_password(master_password, hash, &length);
-
-    // Compare passwords
-    if (memcmp(password_from_db, hash, strlen((char *)password_from_db)) != 0)
+    if (password_matches < 0)
+    {
+        fprintf(stderr, "\tError: Password verification failed.\n");
+        free_all(3, username, master_password, password_from_db);
+        return 1;
+    }
+    if (password_matches == 0)
     {
         printf("\tError: Invalid password. Authentication failed.\n");
-
-        free_all(4, username, master_password, password_from_db, hash);
-
+        free_all(3, username, master_password, password_from_db);
         return 1;
+    }
+
+    if (needs_rehash)
+    {
+        unsigned char *upgraded_hash = NULL;
+        size_t upgraded_hash_length = 0;
+
+        if (hash_password(master_password, &upgraded_hash, &upgraded_hash_length) != 0)
+        {
+            fprintf(stderr, "\tError: Could not upgrade the stored password hash.\n");
+            free_all(3, username, master_password, password_from_db);
+            return 1;
+        }
+
+        if (update_user_password(db, username, upgraded_hash, upgraded_hash_length) != 0)
+        {
+            fprintf(stderr, "\tError: Could not save the upgraded password hash.\n");
+            free_all(4, username, master_password, password_from_db, upgraded_hash);
+            return 1;
+        }
+
+        free(upgraded_hash);
     }
 
     const int user_id = get_users_id(db, username);
@@ -50,7 +74,7 @@ int login(sqlite3 *db)
     // Track session
     setenv("SESSION_ID", user, 1);
 
-    free_all(4, username, master_password, password_from_db, hash);
+    free_all(3, username, master_password, password_from_db);
 
     return 0;
 }
@@ -58,16 +82,23 @@ int login(sqlite3 *db)
 int register_user(sqlite3 *db)
 {
     User *user = (User *)malloc(sizeof(User));
+    user->password = NULL;
 
     user->first_name = get_string("\tFirst name: ", MAX_LENGTH);
     user->last_name = get_string("\tLast name: ", MAX_LENGTH);
     user->username = get_string("\tUsername: ", MAX_LENGTH);
     char *master_password = get_password("\tMaster password: ", MAX_LENGTH);
 
-    unsigned char *hash = calloc(EVP_MAX_MD_SIZE + 1, sizeof(char));
-    unsigned int length = 0;
+    unsigned char *hash = NULL;
+    size_t length = 0;
 
-    hash_password(master_password, hash, &length);
+    if (hash_password(master_password, &hash, &length) != 0)
+    {
+        fprintf(stderr, "\tError: Could not securely hash the master password.\n");
+        free(master_password);
+        free_user(user);
+        return 1;
+    }
 
     user->password = hash;
 
