@@ -97,12 +97,12 @@ int initialize_database(sqlite3 *db)
     return 0;
 }
 
-int delete_account_by_id(sqlite3 *db, int64_t id, const VaultSession *session)
+int delete_account_by_id(sqlite3 *db, int64_t id, int64_t user_id, const VaultSession *session)
 {
     sqlite3_stmt *stmt = NULL;
     int status = -1;
 
-    if (db == NULL || session == NULL || !session->unlocked)
+    if (db == NULL || session == NULL || !session->unlocked || user_id != session->user_id)
     {
         fprintf(stderr, "Cannot delete account: database unavailable or vault locked.\n");
         return -1;
@@ -116,7 +116,7 @@ int delete_account_by_id(sqlite3 *db, int64_t id, const VaultSession *session)
         goto cleanup;
     }
 
-    rc = sqlite3_bind_int64(stmt, 1, session->user_id);
+    rc = sqlite3_bind_int64(stmt, 1, user_id);
     if (rc != SQLITE_OK)
     {
         fprintf(stderr, "Failed to bind account owner: %s\n", sqlite3_errmsg(db));
@@ -166,13 +166,14 @@ static int read_encrypted_account(sqlite3_stmt *stmt, const VaultSession *sessio
                            &account->site, &account->username, &account->password);
 }
 
-Account *get_account_by_id(sqlite3 *db, int64_t id, const VaultSession *session)
+Account *get_account_by_id(sqlite3 *db, int64_t id, int64_t user_id, const VaultSession *session)
 {
     sqlite3_stmt *stmt = NULL;
     Account *account = calloc(1, sizeof(*account));
     int status = -1;
 
-    if (account == NULL || db == NULL || session == NULL || !session->unlocked)
+    if (account == NULL || db == NULL || session == NULL || !session->unlocked ||
+        user_id != session->user_id)
     {
         free(account);
         return NULL;
@@ -187,7 +188,7 @@ Account *get_account_by_id(sqlite3 *db, int64_t id, const VaultSession *session)
     }
 
     if (sqlite3_bind_int64(stmt, 1, id) != SQLITE_OK ||
-        sqlite3_bind_int64(stmt, 2, session->user_id) != SQLITE_OK)
+        sqlite3_bind_int64(stmt, 2, user_id) != SQLITE_OK)
     {
         fprintf(stderr, "Failed to bind account lookup: %s\n", sqlite3_errmsg(db));
         goto cleanup;
@@ -223,7 +224,7 @@ cleanup:
     return account;
 }
 
-Account *get_all_accounts(sqlite3 *db, int *size, const VaultSession *session)
+Account *get_all_accounts(sqlite3 *db, int *size, int64_t user_id, const VaultSession *session)
 {
     sqlite3_stmt *stmt = NULL;
     Account *accounts = NULL;
@@ -234,7 +235,7 @@ Account *get_all_accounts(sqlite3 *db, int *size, const VaultSession *session)
     if (size == NULL)
         return NULL;
     *size = 0;
-    if (db == NULL || session == NULL || !session->unlocked)
+    if (db == NULL || session == NULL || !session->unlocked || user_id != session->user_id)
         return NULL;
     if (sqlite3_prepare_v2(db,
             "SELECT id, user_id, ciphertext, nonce, auth_tag FROM accounts WHERE user_id = ? ORDER BY id",
@@ -244,7 +245,7 @@ Account *get_all_accounts(sqlite3 *db, int *size, const VaultSession *session)
         goto cleanup;
     }
 
-    if (sqlite3_bind_int64(stmt, 1, session->user_id) != SQLITE_OK)
+    if (sqlite3_bind_int64(stmt, 1, user_id) != SQLITE_OK)
     {
         fprintf(stderr, "Failed to bind account listing owner: %s\n", sqlite3_errmsg(db));
         goto cleanup;
@@ -432,7 +433,7 @@ cleanup:
     return status;
 }
 
-int save_account(sqlite3 *db, Account *account, const VaultSession *session)
+int save_account(sqlite3 *db, Account *account, int64_t user_id, const VaultSession *session)
 {
     sqlite3_stmt *stmt = NULL;
     EncryptedAccount encrypted = {0};
@@ -441,7 +442,7 @@ int save_account(sqlite3 *db, Account *account, const VaultSession *session)
     char *error_message = NULL;
 
     if (db == NULL || account == NULL || session == NULL || !session->unlocked ||
-        account->user_id != session->user_id)
+        user_id != session->user_id || account->user_id != user_id)
         return -1;
 
     int rc = sqlite3_exec(db, "BEGIN IMMEDIATE", NULL, NULL, &error_message);
@@ -463,7 +464,7 @@ int save_account(sqlite3 *db, Account *account, const VaultSession *session)
         goto rollback;
     }
 
-    rc = sqlite3_bind_int64(stmt, 1, account->user_id);
+    rc = sqlite3_bind_int64(stmt, 1, user_id);
     if (rc != SQLITE_OK)
     {
         fprintf(stderr, "Failed to bind account owner: %s\n", sqlite3_errmsg(db));
@@ -480,7 +481,7 @@ int save_account(sqlite3 *db, Account *account, const VaultSession *session)
         goto rollback;
 
     account_id = sqlite3_last_insert_rowid(db);
-    if (encrypt_account(session, account->user_id, account_id, account->site, account->username,
+    if (encrypt_account(session, user_id, account_id, account->site, account->username,
                         account->password, &encrypted) != 0)
     {
         fprintf(stderr, "Failed to encrypt account data.\n");
@@ -508,7 +509,7 @@ int save_account(sqlite3 *db, Account *account, const VaultSession *session)
     rc = sqlite3_bind_int64(stmt, 4, account_id);
     if (rc != SQLITE_OK)
         goto update_bind_error;
-    rc = sqlite3_bind_int64(stmt, 5, account->user_id);
+    rc = sqlite3_bind_int64(stmt, 5, user_id);
     if (rc != SQLITE_OK)
         goto update_bind_error;
 
@@ -553,15 +554,15 @@ cleanup:
     return status;
 }
 
-int update_account(sqlite3 *db, const Account *account, const VaultSession *session)
+int update_account(sqlite3 *db, const Account *account, int64_t user_id, const VaultSession *session)
 {
     sqlite3_stmt *stmt = NULL;
     EncryptedAccount encrypted = {0};
     int status = -1;
 
     if (db == NULL || account == NULL || session == NULL || !session->unlocked ||
-        account->user_id != session->user_id ||
-        encrypt_account(session, account->user_id, account->id, account->site, account->username,
+        user_id != session->user_id || account->user_id != user_id ||
+        encrypt_account(session, user_id, account->id, account->site, account->username,
                         account->password, &encrypted) != 0)
     {
         fprintf(stderr, "Failed to encrypt updated account data.\n");
@@ -589,7 +590,7 @@ int update_account(sqlite3 *db, const Account *account, const VaultSession *sess
     rc = sqlite3_bind_int64(stmt, 4, account->id);
     if (rc != SQLITE_OK)
         goto bind_error;
-    rc = sqlite3_bind_int64(stmt, 5, account->user_id);
+    rc = sqlite3_bind_int64(stmt, 5, user_id);
     if (rc != SQLITE_OK)
         goto bind_error;
 

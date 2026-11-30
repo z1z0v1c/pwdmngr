@@ -17,5 +17,7 @@ int edit_account(Application *app);
 int list_all_accounts(Application *app);
 int login(Application *app);
 int register_user(Application *app);
+int prompt_generate_password(Application *app);
+void free_application_password(Application *app);
 
 #endif

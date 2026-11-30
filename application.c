@@ -5,6 +5,7 @@
 #include <string.h>
 #include "application.h"
 #include "database.h"
+#include "generator.h"
 #include "helper.h"
 #include "models.h"
 #include "password.h"
@@ -18,6 +19,74 @@ static void clear_string(char *value)
         OPENSSL_cleanse(value, strlen(value) + 1);
         free(value);
     }
+}
+
+void free_application_password(Application *app)
+{
+    if (app != NULL)
+        free_generated_password(&app->generated_password);
+}
+
+int prompt_generate_password(Application *app)
+{
+    if (app == NULL)
+        return 1;
+
+    char *use_upcase = get_string("\tInclude uppercase letters? (y/n): ", 3);
+    char *use_lwcase = get_string("\tInclude lowercase letters? (y/n): ", 3);
+    char *use_num = get_string("\tInclude numbers? (y/n): ", 3);
+    char *use_spec = get_string("\tInclude special characters? (y/n): ", 3);
+
+    if (use_upcase == NULL || use_lwcase == NULL ||
+        use_num == NULL || use_spec == NULL)
+    {
+        free_all(4, use_upcase, use_lwcase, use_num, use_spec);
+        return 1;
+    }
+
+    PasswordOptions options = {
+        strcmp(use_upcase, "y") == 0,
+        strcmp(use_lwcase, "y") == 0,
+        strcmp(use_num, "y") == 0,
+        strcmp(use_spec, "y") == 0
+    };
+    free_all(4, use_upcase, use_lwcase, use_num, use_spec);
+
+    if (!options.use_uppercase && !options.use_lowercase &&
+        !options.use_numbers && !options.use_symbols)
+    {
+        printf("\tError: At least one character type has to be included.\n");
+        return 1;
+    }
+
+    int length = 0;
+    if (get_int("\tSpecify length: ", &length) != 0 || length <= 0)
+    {
+        if (length <= 0)
+            fprintf(stderr, "\tError: Password length must be positive.\n");
+        return 1;
+    }
+
+    free_application_password(app);
+    if (generate_password((size_t)length, &options, &app->generated_password) != 0)
+    {
+        fprintf(stderr, "\tError: Could not generate password.\n");
+        return 1;
+    }
+
+    char *reveal = get_string(
+        "\n\tReveal generated password? WARNING: it will be visible in terminal output (y/n): ", 3);
+    if (reveal == NULL)
+    {
+        free_application_password(app);
+        return 1;
+    }
+
+    if (strcmp(reveal, "y") == 0)
+        printf("\t%s\n", app->generated_password);
+
+    clear_string(reveal);
+    return 0;
 }
 
 int login(Application *app)
@@ -202,7 +271,7 @@ int add_account_data(Application *app)
 
     account->user_id = session->user_id;
 
-    int result = save_account(app->db, account, session);
+    int result = save_account(app->db, account, session->user_id, session);
     if (result != 0)
         fprintf(stderr, "\tError: Could not save encrypted account.\n");
 
@@ -220,7 +289,7 @@ int delete_account(Application *app)
     if (get_int("Account id: ", &id) != 0)
         return 1;
 
-    return delete_account_by_id(app->db, id, &app->session);
+    return delete_account_by_id(app->db, id, app->session.user_id, &app->session);
 }
 
 int edit_account(Application *app)
@@ -232,7 +301,7 @@ int edit_account(Application *app)
     if (get_int("Account id: ", &id) != 0)
         return 1;
 
-    Account *account = get_account_by_id(app->db, id, &app->session);
+    Account *account = get_account_by_id(app->db, id, app->session.user_id, &app->session);
 
     if (account == NULL)
         return 1;
@@ -282,7 +351,7 @@ int edit_account(Application *app)
         account->password = entered_password;
     }
 
-    int result = update_account(app->db, account, &app->session);
+    int result = update_account(app->db, account, app->session.user_id, &app->session);
 
     free_account(account);
 
@@ -296,7 +365,7 @@ int list_all_accounts(Application *app)
 
     int size;
 
-    Account *user_accounts = get_all_accounts(app->db, &size, &app->session);
+    Account *user_accounts = get_all_accounts(app->db, &size, app->session.user_id, &app->session);
 
     if (user_accounts == NULL)
     {

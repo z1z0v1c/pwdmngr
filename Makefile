@@ -8,7 +8,7 @@ endif
 
 INCLUDE_VALGRIND ?= 0
 
-SOURCES = main.c database.c helper.c application.c models.c password.c
+SOURCES = main.c database.c helper.c application.c models.c password.c generator.c
 
 .PHONY: all install clean valgrind
 

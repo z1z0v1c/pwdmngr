@@ -1,9 +1,17 @@
 #ifndef HEADER_FILE_GENERATOR_H
 #define HEADER_FILE_GENERATOR_H
 
-struct Application;
+#include <stddef.h>
 
-int generate_password(struct Application *app);
-void free_password(struct Application *app);
+typedef struct
+{
+    int use_uppercase;
+    int use_lowercase;
+    int use_numbers;
+    int use_symbols;
+} PasswordOptions;
+
+int generate_password(size_t length, const PasswordOptions *options, char **password);
+void free_generated_password(char **password);
 
 #endif

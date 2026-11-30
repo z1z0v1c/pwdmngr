@@ -49,7 +49,7 @@ int main(void)
         {
             vault_lock(&app.session);
             close_database(app.db);
-            free_password(&app);
+            free_application_password(&app);
             return 1;
         }
 
@@ -63,7 +63,7 @@ int main(void)
             break;
         case 3:
             vault_lock(&app.session);
-            free_password(&app);
+            free_application_password(&app);
             return close_database(app.db) == SQLITE_OK ? 0 : 1;
         default:
             break;
@@ -87,7 +87,7 @@ int main(void)
         switch (option)
         {
         case 1:
-            generate_password(&app);
+            prompt_generate_password(&app);
             break;
         case 2:
             add_account_data(&app);
@@ -111,7 +111,7 @@ int main(void)
 
     int close_status = close_database(app.db);
     vault_lock(&app.session);
-    free_password(&app);
+    free_application_password(&app);
 
     return input_error || close_status != SQLITE_OK;
 }
